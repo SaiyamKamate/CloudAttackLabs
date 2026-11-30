@@ -55,6 +55,7 @@ fi
 
 step "Lab"
 if $platform_ok || curl -fsS --max-time 3 "$API/health" >/dev/null 2>&1; then
+  api_login || true
   lab="$(latest_lab || true)"
   if [ -z "$lab" ]; then
     info "No lab yet. Create one with scripts/setup.sh or on the dashboard's Lab page."

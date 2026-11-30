@@ -154,12 +154,48 @@ wait_for_url() {
   done
 }
 
-api_get()  { curl -fsS --max-time 10 "$API$1"; }
+# --- API login ------------------------------------------------------------------
+# Every endpoint but /health needs a dashboard login. The scripts log in once as
+# the admin from .env (CAL_ADMIN_USERNAME / CAL_ADMIN_PASSWORD, or the same names
+# exported in the shell) and keep the session in a private cookie jar that is
+# deleted when the script exits. The password is sent in the request body on
+# stdin, never on the command line.
+API_JAR=""; API_CSRF=""
+env_value() {  # env_value KEY: from the shell, else from .env
+  local key="$1" value="${!1:-}"
+  if [ -z "$value" ] && [ -f .env ]; then
+    value="$(grep -E "^${key}=" .env | tail -n 1 | cut -d= -f2- | tr -d '')"
+  fi
+  printf '%s' "$value"
+}
+api_login() {
+  [ -n "$API_JAR" ] && return 0
+  local user pass body code
+  user="$(env_value CAL_ADMIN_USERNAME)"; pass="$(env_value CAL_ADMIN_PASSWORD)"
+  if [ -z "$user" ] || [ -z "$pass" ]; then
+    fail "CAL_ADMIN_USERNAME / CAL_ADMIN_PASSWORD are not set (in .env or the shell); the API needs a login."
+    return 1
+  fi
+  API_JAR="$(mktemp)"; chmod 600 "$API_JAR"
+  trap 'rm -f "$API_JAR"' EXIT
+  body="$(USER_NAME="$user" USER_PASS="$pass" python3 -c 'import json, os; print(json.dumps({"username": os.environ["USER_NAME"], "password": os.environ["USER_PASS"]}))')"
+  code="$(printf '%s' "$body" | curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -c "$API_JAR"     -H 'Content-Type: application/json' --data @- "$API/auth/login")" || code=000
+  if [ "$code" != 200 ]; then
+    fail "Could not log in to the API as '$user' (HTTP $code). Check CAL_ADMIN_USERNAME / CAL_ADMIN_PASSWORD."
+    rm -f "$API_JAR"; API_JAR=""
+    return 1
+  fi
+  API_CSRF="$(awk '$6 == "cal_csrf" {print $7}' "$API_JAR")"
+}
+
+api_get()  { api_login || return 1; curl -fsS --max-time 10 -b "$API_JAR" "$API$1"; }
 # POST and print the body; a non-2xx answer prints the body and fails.
 api_post() {
   local path="$1" body="${2:-}" timeout="${3:-30}" out code
+  api_login || return 1
   out="$(mktemp)"
-  local args=(-sS --max-time "$timeout" -o "$out" -w '%{http_code}' -X POST -H 'Content-Type: application/json')
+  local args=(-sS --max-time "$timeout" -o "$out" -w '%{http_code}' -X POST -H 'Content-Type: application/json'
+              -b "$API_JAR" -H "X-CSRF-Token: $API_CSRF")
   if [ -n "$body" ]; then args+=(--data "$body"); fi
   code="$(curl "${args[@]}" "$API$path")" || { rm -f "$out"; return 1; }
   cat "$out"; rm -f "$out"

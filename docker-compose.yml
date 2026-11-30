@@ -67,6 +67,16 @@ services:
       FALCO_ENABLED: ${FALCO_ENABLED:-false}
       BACKEND_HOST: 127.0.0.1
       BACKEND_PORT: ${BACKEND_PORT:-8000}
+      # Dashboard login: the first admin, created at the first start when there
+      # are no users yet. scripts/setup.sh puts a random password in .env.
+      CAL_ADMIN_USERNAME: ${CAL_ADMIN_USERNAME:-admin}
+      CAL_ADMIN_PASSWORD: ${CAL_ADMIN_PASSWORD:-}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      # Key that encrypts target secrets in the database. Unset: a random key is
+      # created once in the `secrets` volume below. Losing it makes stored target
+      # secrets unreadable (register those targets again).
+      CAL_SECRET_KEY: ${CAL_SECRET_KEY:-}
+      CAL_SECRET_KEY_FILE: /var/lib/cloudattacklab/secret.key
     volumes:
       # The Lab Manager's Docker adapter drives the host's Docker through this socket.
       - /var/run/docker.sock:/var/run/docker.sock
@@ -78,6 +88,8 @@ services:
       - ./scenarios:/workspace/scenarios:ro
       # Detection rules, read-only.
       - ./rules:/workspace/rules:ro
+      # The secret-encryption key file (kept out of the database).
+      - secrets:/var/lib/cloudattacklab
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['BACKEND_PORT'] + '/api/v1/health', timeout=2)"]
@@ -160,3 +172,6 @@ volumes:
   # Every lab, run, event, alert, incident, response and audit row. Only
   # `docker compose down -v` (or scripts/reset.sh, after you confirm) deletes it.
   pgdata:
+  # The key that encrypts target secrets (CAL_SECRET_KEY_FILE). Kept apart from
+  # the database on purpose; back it up together with pgdata.
+  secrets:

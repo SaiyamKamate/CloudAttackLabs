@@ -25,6 +25,7 @@ ok "Docker is running"
 step "Stopping the lab"
 stopped_by_api=false
 if curl -fsS --max-time 3 "$API/health" >/dev/null 2>&1; then
+  api_login || true
   labs="$(api_get /labs | lab_lines active)" || labs=""
   stopped_by_api=true
   while IFS=$'\t' read -r id name _; do

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import http.cookiejar
 import json
 import os
 import platform
@@ -85,16 +86,44 @@ class ApiError(Exception):
         self.body = body
 
 
+def _env_value(key: str) -> str:
+    """From the environment, else from the repository's .env (as scripts/lib.sh does)."""
+    value = os.environ.get(key, "")
+    env_file = Path(__file__).resolve().parents[1] / ".env"
+    if not value and env_file.is_file():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            if line.startswith(f"{key}="):
+                value = line.split("=", 1)[1].strip()
+    return value
+
+
 class Api:
+    """The platform API, logged in as CAL_ADMIN_USERNAME / CAL_ADMIN_PASSWORD (session cookie + CSRF header)."""
+
     def __init__(self, base: str = API) -> None:
         self.base = base
+        self._cookies = http.cookiejar.CookieJar()
+        self._opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self._cookies))
+        self._csrf: Optional[str] = None
+
+    def login(self) -> None:
+        username, password = _env_value("CAL_ADMIN_USERNAME"), _env_value("CAL_ADMIN_PASSWORD")
+        if not username or not password:
+            raise ApiError(None, "set CAL_ADMIN_USERNAME and CAL_ADMIN_PASSWORD (in .env or the environment)")
+        self._csrf = None
+        answer = self.call("POST", "/auth/login", {"username": username, "password": password}, timeout=10)
+        self._csrf = answer["csrf_token"]
 
     def call(self, method: str, path: str, body: Any = None, timeout: float = 300) -> Any:
+        if self._csrf is None and path not in ("/auth/login", "/health"):
+            self.login()
         data = json.dumps(body).encode() if body is not None else None
         headers = {"Content-Type": "application/json"} if body is not None else {}
+        if self._csrf and method != "GET":
+            headers["X-CSRF-Token"] = self._csrf
         request = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with self._opener.open(request, timeout=timeout) as response:
                 raw = response.read()
                 return json.loads(raw) if raw else None
         except urllib.error.HTTPError as error:

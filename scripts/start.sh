@@ -54,6 +54,7 @@ if $WITH_MONITORING; then
 fi
 $healthy || { recovery_hints; exit 1; }
 
+api_login || { recovery_hints; exit 1; }  # once, here: $(...) below runs in subshells
 lab="$(latest_lab || true)"
 if [ -n "$lab" ]; then
   IFS=$'\t' read -r lab_id lab_name lab_status <<<"$lab"

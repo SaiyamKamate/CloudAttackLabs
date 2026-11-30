@@ -71,11 +71,21 @@ if [ -f .env ]; then
     <(grep -oE '^[A-Z_]+=' .env.example | sort -u) \
     <(grep -oE '^[[:space:]]*[A-Z_]+=' .env | tr -d ' \t' | sort -u) | tr -d '=' | tr '\n' ' ')"
   [ -z "$missing" ] || info "Not set in your .env (their defaults are used): $missing"
+  # The dashboard login (added in version 0.4) has no default: add it if this .env predates it.
+  if ! grep -qE '^CAL_ADMIN_PASSWORD=.+' .env; then
+    grep -qE '^CAL_ADMIN_USERNAME=' .env || printf '
+CAL_ADMIN_USERNAME=admin
+' >> .env
+    printf 'CAL_ADMIN_PASSWORD=%s
+' "$(random_secret)" >> .env
+    ok "Added a dashboard login to .env: CAL_ADMIN_USERNAME / CAL_ADMIN_PASSWORD"
+  fi
 else
   cp .env.example .env
   chmod 600 .env
   set_value LAB_CONTROL_TOKEN "$(random_secret)"
   set_value GF_SECURITY_ADMIN_PASSWORD "$(random_secret)"
+  set_value CAL_ADMIN_PASSWORD "$(random_secret)"
   if db_volume_exists; then
     # The database keeps the password it was created with: a new random one
     # would lock the backend out. Keep the published default and say so.
@@ -84,7 +94,7 @@ else
   else
     set_value POSTGRES_PASSWORD "$(random_secret)"
   fi
-  ok "Created .env with random passwords (Grafana's admin password is in it: GF_SECURITY_ADMIN_PASSWORD)"
+  ok "Created .env with random passwords (dashboard login: CAL_ADMIN_USERNAME / CAL_ADMIN_PASSWORD; Grafana: GF_SECURITY_ADMIN_PASSWORD)"
 fi
 
 # --- 3. build and start -------------------------------------------------------
@@ -117,6 +127,7 @@ fi
 # --- 5. lab -------------------------------------------------------------------
 if $WITH_LAB; then
   step "Lab"
+  api_login || die "Could not log in to the backend."  # once, here: $(...) below runs in subshells
   lab="$(latest_lab)" || die "Could not list labs from the backend."
   if [ -z "$lab" ]; then
     created="$(api_post /labs '{"name": "default", "target": "shopcloud"}')" || die "Could not create a lab: $created"
@@ -132,7 +143,7 @@ fi
 
 # --- done ---------------------------------------------------------------------
 step "CloudAttackLab is ready"
-info "Dashboard:   $DASHBOARD_URL"
+info "Dashboard:   $DASHBOARD_URL  (log in as $(env_value CAL_ADMIN_USERNAME); the password is CAL_ADMIN_PASSWORD in .env)"
 info "API:         $API  (health: $API/health)"
 $WITH_MONITORING && info "Grafana:     $GRAFANA_URL  (user admin, password GF_SECURITY_ADMIN_PASSWORD in .env)"
 $WITH_LAB || info "Lab:         not started (--no-lab). Create and start one on the dashboard's Lab page."
