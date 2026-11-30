@@ -9,7 +9,7 @@ Line numbers are those of 17 November 2026. What these controls do **not** cover
 | 1 | [Lab-only targets](#1-lab-only-targets) | `schemas/scenario.py`, `scenario_engine/engine.py`, `lab_manager/target_guard.py`, `startup.py`, `scenario_engine/service.py`, `lab_manager/service.py` |
 | 2 | [Bounded parameters](#2-bounded-parameters) | `schemas/scenario.py`, `scenario_engine/runner.py`, `response_manager/service.py`, the compose files |
 | 3 | [Fixed commands](#3-fixed-commands) | `lab_manager/container.py`, `lab_manager/docker_adapter.py`, `scenario_engine/runner.py`, the API schemas |
-| 4 | [Approval for responses](#4-approval-for-responses) | `schemas/scenario.py`, `response_manager/service.py`, `response_manager/router.py` |
+| 4 | [Approval for responses](#4-approval-for-responses) | `schemas/scenario.py`, `response/engine.py`, `response/catalog.py`, `response/response_policies.yaml`, `response_manager/router.py`, `response/router.py` |
 | 5 | [Protected containers](#5-protected-containers) | `lab_manager/container.py`, `lab_manager/docker_adapter.py`, `response_manager/service.py` |
 | 6 | [Cleanup](#6-cleanup) | `schemas/scenario.py`, `scenario_engine/service.py`, `lab_manager/service.py`, `response_manager/revert.py` |
 | 7 | [Audit log](#7-audit-log) | `audit.py` and every service that changes something |
@@ -61,22 +61,24 @@ All backend paths are under `backend/app/`.
 
 ## 4. Approval for responses
 
-**Guarantee.** No response action changes anything until a person approves it, and what is executed is exactly what the scenario defines.
+**Guarantee.** No response action changes anything until a person approves it, and what is executed is exactly what was previewed: the action defined by the scenario (or a policy rule), on the target named by the incident. Since 0.6 this is the response engine; the full rules are in [response engine](response-engine.md).
 
 **How it is enforced.**
 
 - **Approval cannot be turned off.** A scenario with `requires_approval: false` is refused by the loader (`_approval_is_mandatory`, [`schemas/scenario.py#L107`](../backend/app/schemas/scenario.py#L107)).
-- **Requesting changes nothing.** `request` creates a row with status `pending_approval` and does nothing else ([`response_manager/service.py#L84`](../backend/app/response_manager/service.py#L84)). It is refused if the incident is closed (`incident_closed`) or already has an open response (`response_already_open`).
-- **The action comes from the scenario, not the caller.** The request has no body; the action and its parameters are read from the scenario's `response` section (`_planned_action`), and for `stop_container` the container comes from the incident's own events.
-- **Only a pending response can be approved or rejected** (`_pending`, 409 `response_not_pending`, [`response_manager/service.py#L279`](../backend/app/response_manager/service.py#L279)). So a rejected response cannot be approved later, and a response cannot be approved twice.
-- **Approve re-checks before it acts** ([`response_manager/service.py#L125`](../backend/app/response_manager/service.py#L125)): the lab must be running, and if the scenario's `response` section changed after the request, approval is refused with `response_out_of_date` and must be requested again.
-- **Reject changes nothing** ([`response_manager/service.py#L115`](../backend/app/response_manager/service.py#L115)).
-- **Every response is verified and reversible.** After executing, the response is checked (`login_returns_429`, `container_not_running`) and the result stored; cleanup and lab reset undo it and mark it `reverted`.
+- **Requesting changes nothing.** A request (or a submitted plan) only creates the action with an impact preview, status `pending_approval` (`ResponseEngine.request_from_scenario` / `submit_plan` in `response/engine.py`). Recommendations never execute anything. A request is refused if the incident is closed (`incident_closed`), already has an open response (`response_already_open`) or an open plan (`plan_already_open`).
+- **The action comes from the scenario or the policy, not the caller.** No body field chooses an action, a parameter or a target: actions come from the scenario's `response` section or a rule in `response/response_policies.yaml`, parameters are bounded by the action catalog (`response/catalog.py`), and for `stop_container` the container comes from the incident's own events.
+- **Approval is bound to the preview.** Each action's preview has a fingerprint (action, parameters, what it acts on); if it no longer matches at approval, or the scenario or policy rule changed, approval is refused with `response_out_of_date`. A request not approved within 30 minutes becomes `expired`.
+- **Only a pending response can be approved or rejected** (`_pending` in `response/engine.py`, 409 `response_not_pending`). So a rejected response cannot be approved later, and a response cannot be approved twice.
+- **The guard runs before every execution** (`_context`, `_refuse_*` and `_acquire_lock` in `response/engine.py`): lab running, a registered target's authorization, URL policy, lab flag and capability, the container's labels, the execution limit (5 per incident per hour), and one change in effect per resource (`resource_busy`).
+- **Reject changes nothing**, and records the reason.
+- **Outcomes are verified, never assumed.** After executing, the response is checked (`login_returns_429`, `container_not_running`); a check that cannot tell is `inconclusive` and does not lower risk. A rollback restores the state captured before execution and is `rolled_back` only after the restored state was verified; cleanup and lab reset mark it `reverted` and record a baseline check. An attempt interrupted by a restart makes its action `inconclusive` at start-up.
 - **Only some roles may ask and decide.** Requesting a response needs the `operator` role, and approving or rejecting one needs `approver` (`require_operator` and `require_approver` in `response_manager/router.py`). The audit row names the logged-in user who decided (see [9. Login and roles](#9-login-and-roles)).
 - **A registered target needs its capability too.** Approving a response against a registered target also needs an active authorization and the target's `response:<action>` capability (`_external_target` in `response_manager/service.py`).
-- **Not covered:** the approver may be the same person who requested the response. There is no two-person rule yet. See [known limitations](known-limitations.md#login-is-local-and-single-factor).
+- **Separation of duties.** For disruptive actions (both current ones) the requester cannot approve (403 `separation_of_duties`). An `admin` may approve their own request as an override, recorded with the reason in `response_approvals` (decision `overridden`) and in the `response.approved` audit row. The policy can require two distinct approvers.
+- **Not covered:** an admin can still approve their own request (audited); in a lab with one person this is the intended path. See [known limitations](known-limitations.md#login-is-local-and-single-factor).
 
-**Tests:** `backend/tests/test_responses_api.py`, `test_response_integration.py`.
+**Tests:** `backend/tests/test_responses_api.py`, `test_response_engine.py`, `test_response_integration.py`.
 
 ## 5. Protected containers
 

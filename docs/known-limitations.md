@@ -67,7 +67,7 @@ Since version 0.4 the dashboard and API need a login, with four roles (viewer, o
 - Passwords only: no second factor, no single sign-on, no password-reset e-mail. An admin resets a password on the Settings page, or anyone with shell access to the backend container runs `python -m app.auth.cli reset-password <name>`.
 - Anyone who can run commands in the backend container (or read `.env`) can create an admin. That is the same person who already controls Docker on this machine.
 - The cookie is not `Secure` by default, because the dashboard is served over plain HTTP on 127.0.0.1. Set `SESSION_COOKIE_SECURE=true` only behind HTTPS.
-- Approval checks the approver's role, not that the approver is a different person from the requester (a two-person rule is planned with the response engine, Phase 3).
+- Since 0.6 the requester of a disruptive response cannot approve it, but an `admin` can, as an audited override (the path for a one-person lab). A two-approver rule can be switched on in the response policy.
 - Existing users from before 0.4 (there were none in practice) become `viewer`.
 
 ## Secrets are only as safe as the key

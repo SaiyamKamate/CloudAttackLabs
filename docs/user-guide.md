@@ -142,11 +142,13 @@ The risk score is a simple sum: 40 points for a medium-severity alert, 2 points 
 
 ## 6. Request, approve and verify a response
 
-1. In the incident's **Response action** panel, click **Request response**, then **Request response** in the dialog. The response comes from the scenario file: for `authentication_abuse` it is `temporary_rate_limit`, at most 5 login attempts per 60 seconds. Its status is **Pending Approval** and nothing has changed in ShopCloud yet.
+1. In the incident's **Response** panel, click **Request scenario response**, then **Request response** in the dialog. The response comes from the scenario file: for `authentication_abuse` it is `temporary_rate_limit`, at most 5 login attempts per 60 seconds. Its status is **Pending Approval** and nothing has changed in ShopCloud yet. Open **Impact preview** to see exactly what would change (the current setting, read from ShopCloud), the benefit, the side effects, how it can be rolled back and who may approve it.
+
+   Or click **Recommend**: the panel lists the actions that fit the incident, each with why (the scenario, the policy rule, the risk level), its evidence, benefit and side effects, and why it cannot run if it cannot. Tick the ones you want and click **Create plan**: they are previewed and wait for approval, and run in that order. Recommendations never execute anything.
 
    ![An incident with a response waiting for approval](images/dashboard-incident-pending-approval.jpg)
 
-2. Click **Approve**, then **Approve and execute** in the dialog. (**Reject** leaves ShopCloud untouched.) Approving does three things in a row:
+2. Click **Approve**, then **Approve and execute** in the dialog. (**Reject** leaves ShopCloud untouched and asks for a reason.) The person who requested a response cannot approve it; an admin may, as an audited override with a reason (the dialog asks for it). Approving does three things in a row:
    1. **Executes** the action: the backend tells ShopCloud to turn the rate limit on.
    2. **Verifies** it: the backend sends 7 logins with a wrong password and expects the ones over the limit to be refused with `429`.
    3. Records the result. Here: "Verified: 2 of 7 follow-up logins were blocked with 429", with every status code ShopCloud answered.
@@ -155,9 +157,11 @@ The risk score is a simple sum: 40 points for a medium-severity alert, 2 points 
 
    ![An incident with a verified response](images/dashboard-incident-verified.jpg)
 
-**Audit trail** at the bottom of the panel shows each step, who did it (the logged-in user who clicked) and what was sent. Requesting a response needs the `operator` role, and approving or rejecting it needs the `approver` role.
+Each action lists its steps (the approval and its reason, execute, verify) with who did them and the outcome; **Show audit trail** adds the audit rows. If verification could not tell (for example ShopCloud did not answer), the status is **Inconclusive**: the risk score is not lowered, and **Verify again** repeats the check.
 
-You can do the same from the alert's panel (step 4) or from **Response Center**, which lists every response by status (**Pending approval**, **Approved**, **Executed**, **Verified**, **Failed**, **Rejected**, **Reverted**). Click a row there to open its response panel.
+**Roll back** (approver, with a reason) restores the setting captured just before the action ran and then checks it really is restored; only then is the status **Rolled Back** and the risk score back up. Requesting a response needs the `operator` role; approving, rejecting and rolling back need the `approver` role. The rules are in [response engine](response-engine.md).
+
+You can do the same from the alert's panel (step 4) or from **Response Center**, which lists every response by status (**Pending approval**, **Needs attention** for inconclusive or failed rollbacks, **Verified**, **Failed**, **Reverted / rolled back**, **Rejected**, **In progress**, **Cancelled / expired / skipped**). Click a row there to open its response panel. **Settings → Response policy** shows the approval rules.
 
 ![The Response Center](images/guide-response-center.jpg)
 

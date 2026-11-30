@@ -13,10 +13,11 @@ CloudAttackLab is two Docker Compose projects on one machine:
 
 The user only starts the platform (`scripts/setup.sh`, `scripts/start.sh`, or `docker compose up -d`, with `--profile monitoring` for the monitoring stack) by hand. The backend starts, stops and resets the lab itself through the Docker socket. Until 18 November 2026 the monitoring stack was a third project, `cloudattacklab-monitoring`, with its own compose file; it became a profile so that it needs no separate command set and no `--env-file`.
 
-The backend is one FastAPI application (`backend/app/main.py`) with one Python package per module. Every route is under `/api/v1` (see [the API contract](api-contract.md)). PostgreSQL holds the tables created by the Alembic migrations in `backend/alembic/` (currently up to `0005`):
+The backend is one FastAPI application (`backend/app/main.py`) with one Python package per module. Every route is under `/api/v1` (see [the API contract](api-contract.md)). PostgreSQL holds the tables created by the Alembic migrations in `backend/alembic/` (currently up to `0006`):
 
 - Labs and runs: `labs`, `scenario_runs`, `events`, `alerts` (and the link table `alert_events`), `incidents`, `response_actions`, `audit_log`.
 - Risk: `incident_risk_assessments`, the history of every incident's risk assessments.
+- Response engine: `response_plans`, `response_recommendations`, `response_approvals`, `response_attempts`, `response_resource_locks` (and the Phase 3 columns of `response_actions`).
 - Login: `users` and `user_sessions`.
 - Registered targets: `targets`, `target_secrets` (encrypted), `target_capabilities`, `target_authorizations`, `telemetry_sources`.
 
@@ -98,7 +99,7 @@ The lab network being created by a different project, after the platform has sta
 | Detection Engine | `backend/app/detection/`, `rules/` | Loads and validates rule files and runs the scenario's rule (every rule, for an observation run) over the run's events; raises one alert per group that reaches the threshold |
 | Incidents | `backend/app/incidents/` | Groups a run's alerts into incidents, asks the risk engine to assess them, builds the timeline, closes incidents |
 | Risk engine | `backend/app/risk/` | The versioned risk model (`risk_model.yaml`), the pure `assess()` function, each incident's assessment history and triggers, and the `/risk` endpoints ([risk model](risk-model.md)) |
-| Response Manager | `backend/app/response_manager/` | Creates a response from the scenario's definition, waits for approval, executes it, verifies it, marks it reverted after cleanup or reset |
+| Response engine | `backend/app/response/`, `backend/app/response_manager/` | Recommends actions, builds plans with previews, applies the approval policy, guards and executes through adapters, verifies, rolls back, and keeps every attempt ([response engine](response-engine.md)). `response_manager/` keeps the original request / approve / reject endpoints on top of it, and the cleanup / reset revert |
 | Reports | `backend/app/reports/` | Builds the JSON report of one run |
 | Audit | `backend/app/audit.py` | Writes one `audit_log` row for every lab, run, cleanup, response, incident, target, login and user action, with the logged-in user as the actor |
 | Login and roles | `backend/app/auth/` | Users, scrypt passwords, sessions in an HttpOnly cookie, CSRF tokens, lockout, the four roles (`viewer` < `operator` < `approver` < `admin`), the `/auth` and `/users` endpoints, and the `python -m app.auth.cli` commands (`bootstrap`, `create-user`, `reset-password`) |
@@ -224,15 +225,17 @@ Each score has a level (low, medium, high, critical). The engine reassesses an i
 
 The **timeline** (`incidents/timeline.py`) is built when it is requested, from the run, the events, the alerts and the audit log. Nothing extra is stored.
 
-### Response Manager
+### Response engine
 
-1. `POST /incidents/{id}/responses` creates a `response_actions` row, `pending_approval`. The action and its parameters come from the scenario's `response` section; the request has no body. For `stop_container`, the container comes from the incident's own events. One open response per incident.
-2. **Approve** executes the action, then verifies it, and stores what was sent and received in `verification_result`. **Reject** changes nothing.
+Since 0.6 (`backend/app/response/`, [response engine](response-engine.md)): recommendations, plans with ordered actions, impact previews bound to a fingerprint, an approval policy (separation of duties, admin override, expiry, optional second approver), a guard before every execution (authorization, capability, resource locks, limits), verification with an `inconclusive` outcome, explicit rollback with a verified restore, and a recovery sweep at start-up. Each action is carried out by an adapter (`shopcloud_rate_limit`, `docker_test_container`); the engine has no provider-specific code. The original flow below is the engine's one-action path:
+
+1. `POST /incidents/{id}/responses` creates a one-action plan, previewed, `pending_approval`. The action and its parameters come from the scenario's `response` section; the request has no body. For `stop_container`, the container comes from the incident's own events. One open response per incident.
+2. **Approve** executes the action, then verifies it, and stores what was sent and received in `verification_result` and as attempts. **Reject** changes nothing.
 3. `temporary_rate_limit` → `POST /lab/rate-limit` on ShopCloud; verified by `login_returns_429` (`max_attempts + 2` wrong logins; those over the limit must get 429).
 4. `stop_container` → `docker stop` of the test container, only after checking its labels; verified by `container_not_running` (`docker inspect`).
-5. Cleanup (`disable_rate_limit`, `reset_target_state`, `recreate_test_container`) or a lab reset marks the response `reverted`.
+5. Cleanup (`disable_rate_limit`, `reset_target_state`, `recreate_test_container`) or a lab reset marks the response `reverted`, and records a baseline check.
 
-Statuses: `pending_approval` → `approved` → `executed` → `verified` or `failed`; or `rejected`; later `reverted`.
+Statuses: `pending_approval` → `approved` → `executed` → `verified`, `failed` or `inconclusive`; or `rejected` / `expired`; later `reverted`, `rolled_back` or `rollback_failed`. See [response engine](response-engine.md#statuses).
 
 ## Login, roles and secrets
 

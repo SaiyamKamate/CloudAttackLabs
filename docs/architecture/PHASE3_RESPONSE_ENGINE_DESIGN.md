@@ -1,6 +1,6 @@
 # Phase 3: Response Engine — audit and design
 
-Status: **proposal, not implemented**. Nothing in this document exists in the code yet unless section 2 says so. It continues the roadmap in [PHASE0_AUDIT_AND_ROADMAP.md](PHASE0_AUDIT_AND_ROADMAP.md) (section 11.5 and the Phase 3 row of section 12) and refines it against the code as it is today.
+Status: **implemented** (1 December 2026) on branch `phase-3-response-engine`; section 2 describes the code before Phase 3. How it was built, and where it differs from this design, is in the roadmap's [Phase 3 status](PHASE0_AUDIT_AND_ROADMAP.md#phase-3-status); the user-facing description is [response engine](../response-engine.md). It continues the roadmap in [PHASE0_AUDIT_AND_ROADMAP.md](PHASE0_AUDIT_AND_ROADMAP.md) (section 11.5 and the Phase 3 row of section 12) and refines it against the code as it is today.
 
 ## 1. Repository state this design is based on
 
