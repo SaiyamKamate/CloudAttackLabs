@@ -142,3 +142,42 @@ def test_raw_record_is_kept_as_evidence(session):
     TelemetryIngestor(session, FakeSource([json.dumps(rec)]), c).ingest()
     stored = session.scalar(select(Event).where(Event.run_id == c.run_id))
     assert stored.raw == rec
+
+
+# --- schema 1.1 fields --------------------------------------------------------------
+@pytest.mark.parametrize(
+    "event_name,outcome",
+    [("login_success", "success"), ("login_failed", "failure"), ("login_rate_limited", "denied"),
+     ("access_granted", "success"), ("access_denied", "denied"), ("lab_reset", None)],
+)
+def test_schema_1_1_context_comes_from_the_record(event_name, outcome):
+    event = normalize(record(event_name), ctx())
+    assert event.schema_version == "1.1"
+    assert (event.provider, event.actor, event.action, event.outcome) == ("local", "lab_user", "POST /api/login", outcome)
+    assert event.synthetic is False and event.cloud_account is None and event.region is None
+
+
+def test_no_action_is_invented_without_method_and_path():
+    event = normalize(record(method=None, path=None, username=None), ctx())
+    assert event.action is None and event.actor is None
+
+
+def test_schema_1_1_fields_are_stored():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+
+    class Lines:
+        name, late_arriving = "docker", False
+
+        def collect(self, since=None):
+            return [json.dumps(record())]
+
+        def check(self):
+            return None
+
+    with Session(engine) as session:
+        TelemetryIngestor(session, Lines(), ctx()).ingest()
+        row = session.scalars(select(Event)).one()
+        assert (row.provider, row.actor, row.action, row.outcome, row.synthetic) == (
+            "local", "lab_user", "POST /api/login", "failure", False)
+        assert row.ingested_at is not None

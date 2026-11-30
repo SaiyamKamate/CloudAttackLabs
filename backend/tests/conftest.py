@@ -6,6 +6,10 @@ from pathlib import Path
 # The tests run with the default telemetry source whatever the shell says; the
 # Loki tests choose Loki explicitly.
 os.environ["TELEMETRY_SOURCE"] = "docker"
+# Stored secrets are encrypted with this throwaway key (never a key file in the repository).
+from cryptography.fernet import Fernet  # noqa: E402
+
+os.environ["CAL_SECRET_KEY"] = Fernet.generate_key().decode()
 
 import pytest
 from sqlalchemy import create_engine
@@ -17,12 +21,24 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.auth.deps import get_current_user  # noqa: E402
 from app.db import get_session  # noqa: E402
 from app.lab_manager.adapter import ContainerStatus, LabAdapter, LabAdapterError  # noqa: E402
 from app.lab_manager.router import get_adapter, get_target_clients  # noqa: E402
 from app.lab_manager.target import AccessResult, LoginResult, TargetError, TargetHealth  # noqa: E402
 from app.main import create_app  # noqa: E402
-from app.models import Base  # noqa: E402
+from app.models import Base, User  # noqa: E402
+
+# The user every API test acts as, unless it is about login and roles
+# (test_auth.py exercises the real session, CSRF and role checks).
+TEST_USERNAME = "test-admin"
+
+
+def as_user(app, role: str = "admin", username: str = TEST_USERNAME) -> User:
+    """Make every request to `app` come from this user, without a login."""
+    user = User(username=username, password_hash="!", role=role, is_active=True)
+    app.dependency_overrides[get_current_user] = lambda: user
+    return user
 
 
 class FakeAdapter(LabAdapter):
@@ -196,6 +212,7 @@ def app(engine):
             yield session
 
     app.dependency_overrides[get_session] = _session
+    as_user(app)
     return app
 
 

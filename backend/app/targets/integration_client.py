@@ -107,6 +107,22 @@ class IntegrationClient:
         healthy = response.status_code == 200 and (data or {}).get("status") == "ok"
         return TargetHealth(reachable=True, healthy=healthy, status_code=response.status_code, body=data)
 
+    def probe(self, path: str) -> TargetHealth:
+        """One unsigned GET of `path` on the pinned URL (a plain HTTP target's health check).
+
+        Healthy means any 2xx answer. Nothing else is read from the body.
+        """
+        try:
+            self._recheck(self.pinned)
+            response, _ = self._send("GET", path, b"", {})
+        except UrlRefused as exc:
+            return TargetHealth(reachable=False, healthy=False, error=f"URL refused: {exc}")
+        except IntegrationError as exc:
+            return TargetHealth(reachable=False, healthy=False, error=str(exc))
+        return TargetHealth(
+            reachable=True, healthy=200 <= response.status_code < 300, status_code=response.status_code
+        )
+
     def handshake(self, challenge: str, target_id: str) -> dict[str, Any]:
         return self._signed("POST", "/integration/v1/handshake", {"challenge": challenge, "target_id": target_id})
 

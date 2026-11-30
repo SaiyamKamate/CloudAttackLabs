@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import UUID
 
-from ..schemas.event import EventSource, EventType, NormalizedEvent, Severity
+from ..schemas.event import EventSource, EventType, NormalizedEvent, Outcome, Severity
 
 # ShopCloud `event` name -> normalized event type (interface spec, section 5).
 EVENT_TYPE_MAP: dict[str, EventType] = {
@@ -22,6 +22,15 @@ EVENT_TYPE_MAP: dict[str, EventType] = {
     "access_denied": EventType.authorization_denied,
     "rate_limit_changed": EventType.config_changed,
     "lab_reset": EventType.config_changed,
+}
+
+# How each ShopCloud event ended (schema 1.1 `outcome`); others are left empty.
+OUTCOME_MAP: dict[str, Outcome] = {
+    "login_success": Outcome.success,
+    "login_failed": Outcome.failure,
+    "login_rate_limited": Outcome.denied,
+    "access_granted": Outcome.success,
+    "access_denied": Outcome.denied,
 }
 
 # Severity: info for successes and config changes; low for a single failure or denial.
@@ -82,6 +91,8 @@ def normalize(record: dict[str, Any], ctx: RunContext, origin: str = "docker") -
     source_ip = _clean_ip(record.get("source_ip"))
     username = record.get("username")
     message = record.get("message")
+    method, path = record.get("method"), record.get("path")
+    action = f"{method} {path}"[:120] if isinstance(method, str) and isinstance(path, str) else None
 
     return NormalizedEvent(
         timestamp=timestamp,
@@ -98,4 +109,8 @@ def normalize(record: dict[str, Any], ctx: RunContext, origin: str = "docker") -
         username=username if isinstance(username, str) else None,
         container_id=ctx.container_id,
         correlation_key=f"run:{ctx.run_id}|ip:{source_ip or 'unknown'}",
+        provider="local",
+        actor=username[:200] if isinstance(username, str) and username else None,
+        action=action,
+        outcome=OUTCOME_MAP.get(event_name),
     )

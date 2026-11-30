@@ -10,7 +10,9 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Optional
 
-from sqlalchemy import JSON, BigInteger, Column, DateTime, ForeignKey, Index, Integer, String, Table, Text, Uuid
+from sqlalchemy import (
+    JSON, BigInteger, Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Table, Text, UniqueConstraint, Uuid,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -56,6 +58,22 @@ class ResponseStatus(str, Enum):
     reverted = "reverted"
 
 
+class Role(str, Enum):
+    """Dashboard roles. Each role includes everything the roles before it may do."""
+
+    viewer = "viewer"       # read everything
+    operator = "operator"   # run scenarios, manage labs, request responses, close incidents
+    approver = "approver"   # approve or reject response actions
+    admin = "admin"         # targets, experiment authorizations, users
+
+    @property
+    def rank(self) -> int:
+        return ROLE_ORDER.index(self)
+
+
+ROLE_ORDER = [Role.viewer, Role.operator, Role.approver, Role.admin]
+
+
 # --- tables -------------------------------------------------------------------
 class User(Base):
     __tablename__ = "users"
@@ -64,6 +82,31 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(64), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    role: Mapped[str] = mapped_column(String(20), default=Role.viewer.value)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    def has_role(self, needed: "Role") -> bool:
+        return self.is_active and Role(self.role).rank >= needed.rank
+
+
+class UserSession(Base):
+    """A dashboard login. Only hashes of the session and CSRF tokens are stored."""
+
+    __tablename__ = "user_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    csrf_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship()
 
 
 class Lab(Base):
@@ -122,6 +165,16 @@ class Event(Base):
     rule_id: Mapped[Optional[str]] = mapped_column(String(120))
     correlation_key: Mapped[Optional[str]] = mapped_column(String(200), index=True)
     raw: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)  # copy of the original record, as evidence
+    # --- schema 1.1: provider-neutral context (all optional; app/schemas/event.py) ---
+    target_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("targets.id"), index=True)
+    provider: Mapped[Optional[str]] = mapped_column(String(20))       # e.g. "local", "aws"
+    actor: Mapped[Optional[str]] = mapped_column(String(200))         # the principal, e.g. a user or role ARN
+    action: Mapped[Optional[str]] = mapped_column(String(120))        # e.g. "POST /api/login", "iam:AttachUserPolicy"
+    outcome: Mapped[Optional[str]] = mapped_column(String(20))        # success | failure | denied | unknown
+    cloud_account: Mapped[Optional[str]] = mapped_column(String(32))
+    region: Mapped[Optional[str]] = mapped_column(String(32))
+    ingested_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=utcnow)
+    synthetic: Mapped[bool] = mapped_column(Boolean, default=False)   # generated for a test, never real activity
 
 
 alert_events = Table(
@@ -214,8 +267,15 @@ class Target(Base):
     base_url: Mapped[str] = mapped_column(String(300))       # normalized, built from the pinned address
     resolved_ip: Mapped[str] = mapped_column(String(45))     # the address the URL policy approved
     port: Mapped[int] = mapped_column(Integer)
-    integration_key: Mapped[str] = mapped_column(Text)       # write-only through the API
-    control_token: Mapped[str] = mapped_column(Text)         # write-only through the API
+    # How CloudAttackLab connects: "agent" (an integration API such as ShopCloud's), "http".
+    # The connector for `kind` decides what each method can do (app/connectors/).
+    connection_method: Mapped[str] = mapped_column(String(32), default="agent")
+    config: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)   # non-secret, connector-specific
+    criticality: Mapped[str] = mapped_column(String(10), default="medium")  # used by the risk engine (phase 2)
+    is_lab: Mapped[bool] = mapped_column(Boolean, default=True)      # only lab systems may ever be attacked
+    health_status: Mapped[Optional[str]] = mapped_column(String(20))
+    last_health_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_health_error: Mapped[Optional[str]] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default=TargetStatus.registered.value)
     instance_id: Mapped[Optional[str]] = mapped_column(String(64))
     app_version: Mapped[Optional[str]] = mapped_column(String(32))
@@ -230,6 +290,111 @@ class Target(Base):
     authorizations: Mapped[list["TargetAuthorization"]] = relationship(
         back_populates="target", order_by="TargetAuthorization.created_at"
     )
+    secrets: Mapped[list["TargetSecret"]] = relationship(
+        back_populates="target", cascade="all, delete-orphan", order_by="TargetSecret.name"
+    )
+    capability_rows: Mapped[list["TargetCapability"]] = relationship(
+        back_populates="target", cascade="all, delete-orphan", order_by="TargetCapability.capability"
+    )
+    telemetry_sources: Mapped[list["TelemetrySourceRecord"]] = relationship(
+        back_populates="target", cascade="all, delete-orphan", order_by="TelemetrySourceRecord.kind"
+    )
+
+    # --- secrets, encrypted in target_secrets (app/secret_store.py) --------------
+    def get_secret(self, name: str) -> Optional[str]:
+        from .secret_store import decrypt
+
+        row = next((s for s in self.secrets if s.name == name), None)
+        return decrypt(row.ciphertext) if row is not None else None
+
+    def set_secret(self, name: str, value: str) -> None:
+        from .secret_store import encrypt
+
+        row = next((s for s in self.secrets if s.name == name), None)
+        if row is None:
+            self.secrets.append(TargetSecret(name=name, ciphertext=encrypt(value)))
+        else:
+            row.ciphertext = encrypt(value)
+            row.updated_at = utcnow()
+
+    @property
+    def integration_key(self) -> Optional[str]:
+        return self.get_secret("integration_key")
+
+    @integration_key.setter
+    def integration_key(self, value: str) -> None:
+        self.set_secret("integration_key", value)
+
+    @property
+    def control_token(self) -> Optional[str]:
+        return self.get_secret("control_token")
+
+    @control_token.setter
+    def control_token(self, value: str) -> None:
+        self.set_secret("control_token", value)
+
+
+class TargetSecret(Base):
+    """One secret of a target, encrypted with the platform key. Never returned by the API."""
+
+    __tablename__ = "target_secrets"
+    __table_args__ = (UniqueConstraint("target_id", "name", name="uq_target_secrets_target_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    target_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("targets.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    ciphertext: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    target: Mapped["Target"] = relationship(back_populates="secrets")
+
+
+class CapabilityStatus(str, Enum):
+    supported = "supported"       # verified: the target and the connector both support it
+    unsupported = "unsupported"   # known not to work, with a reason
+    unverified = "unverified"     # possible with this connector, not proven yet
+
+
+class TargetCapability(Base):
+    """What a target can do with CloudAttackLab, verified rather than assumed."""
+
+    __tablename__ = "target_capabilities"
+    __table_args__ = (UniqueConstraint("target_id", "capability", name="uq_target_capabilities_target_cap"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    target_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("targets.id", ondelete="CASCADE"), index=True)
+    capability: Mapped[str] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(20), default=CapabilityStatus.unverified.value)
+    reason: Mapped[Optional[str]] = mapped_column(Text)
+    evidence: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    target: Mapped["Target"] = relationship(back_populates="capability_rows")
+
+
+class TelemetrySourceRecord(Base):
+    """A telemetry source of a target: what it is and whether it was last seen working.
+
+    Collection itself still happens during runs (see known limitations);
+    `enabled`/`cursor` are kept for continuous collection.
+    """
+
+    __tablename__ = "telemetry_sources"
+    __table_args__ = (UniqueConstraint("target_id", "kind", name="uq_telemetry_sources_target_kind"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    target_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("targets.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(40))          # e.g. "shopcloud_feed"
+    description: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), default="unverified")  # unverified | verified | failed
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)          # continuous collection, opt-in
+    cursor: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)
+    last_success_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    target: Mapped["Target"] = relationship(back_populates="telemetry_sources")
 
 
 class TargetAuthorization(Base):

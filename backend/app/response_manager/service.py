@@ -368,6 +368,17 @@ class ResponseManager:
             )
         if lab.status != LabStatus.running.value:
             raise ApiError(409, "lab_not_running", f"Target '{resolved.target.name}' is not verified; verify it first.")
+        from ..connectors.capabilities import evaluate, find
+        from ..connectors.registry import get_connector
+
+        action = scenario.response.action if scenario.response else ""
+        check = find(evaluate(resolved.target, get_connector(resolved.target.kind), self.engine.list()), f"response:{action}")
+        if check is None or not check.supported:
+            raise ApiError(
+                409, "capability_missing",
+                f"Target '{resolved.target.name}' cannot carry out {action}: "
+                f"{check.reason if check else 'no connector supports it'}.",
+            )
         return resolved.client
 
     @staticmethod

@@ -31,10 +31,10 @@ from typing import Callable, Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 INTERFACE_VERSION = "1.0"
 TELEMETRY_SCHEMA = "shopcloud.security_event/1"
-CAPABILITIES = ["login_endpoint", "rate_limit_control", "telemetry_feed_v1"]
+CAPABILITIES = ["login_endpoint", "protected_resource", "rate_limit_control", "telemetry_feed_v1"]
 
 MAX_CLOCK_SKEW_SECONDS = 60
 NONCE_TTL_SECONDS = 120

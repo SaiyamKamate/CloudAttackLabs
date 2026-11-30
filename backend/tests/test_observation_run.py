@@ -39,7 +39,7 @@ from app.scenario_engine.router import get_scenario_engine  # noqa: E402
 from app.scenario_engine.runner import RunResult  # noqa: E402
 from app.schemas.scenario import ScenarioError, load_scenario  # noqa: E402
 
-from conftest import FakeAdapter, FakeTarget  # noqa: E402
+from conftest import FakeAdapter, FakeTarget, as_user  # noqa: E402
 
 API = "/api/v1"
 TERMINAL = {"completed", "incomplete", "failed", "cleaned_up"}
@@ -170,6 +170,7 @@ def adapter():
 @pytest.fixture
 def client(file_engine, adapter, scenarios_dir, monkeypatch):
     app = create_app()
+    as_user(app)
 
     def _session():
         with Session(file_engine, expire_on_commit=False) as session:

@@ -19,6 +19,8 @@ from .target import HttpTargetClient, TargetClient
 from .target_guard import GuardedTargetClient, TargetGuard
 from ..targets.resolve import get_client_factory, resolve_external
 from ..targets.service import ClientFactory
+from ..auth.deps import get_current_user, require_operator
+from ..models import User
 
 router = APIRouter(prefix="/labs", tags=["labs"])
 
@@ -60,6 +62,7 @@ def get_manager(
     guard: TargetGuard = Depends(get_target_guard),
     settings: Settings = Depends(get_settings),
     client_factory: ClientFactory = Depends(get_client_factory),
+    user: User = Depends(get_current_user),
 ) -> LabManager:
     def external_resolver(lab):  # a registered target's lab: its pinned URL and guarded client
         return resolve_external(session, lab, settings, client_factory)
@@ -71,12 +74,13 @@ def get_manager(
         session, adapter, target_clients, guard=guard,
         expected_services=expected, container_services=container_services,
         external_resolver=external_resolver,
+        actor=user.username,
     )
 
 
 # Plain `def` endpoints: FastAPI runs them in a thread pool, so a slow
 # `docker compose up` does not block other requests.
-@router.post("", response_model=LabOut, status_code=201)
+@router.post("", response_model=LabOut, status_code=201, dependencies=[Depends(require_operator)])
 def create_lab(body: LabCreate, manager: LabManager = Depends(get_manager)):
     return manager.create(body.name, body.target)
 
@@ -130,16 +134,16 @@ def falco_status(enabled: bool, containers) -> FalcoStatusOut:
     )
 
 
-@router.post("/{lab_id}/start", response_model=LabOut)
+@router.post("/{lab_id}/start", response_model=LabOut, dependencies=[Depends(require_operator)])
 def start_lab(lab_id: UUID, manager: LabManager = Depends(get_manager)):
     return manager.start(lab_id)
 
 
-@router.post("/{lab_id}/stop", response_model=LabOut)
+@router.post("/{lab_id}/stop", response_model=LabOut, dependencies=[Depends(require_operator)])
 def stop_lab(lab_id: UUID, manager: LabManager = Depends(get_manager)):
     return manager.stop(lab_id)
 
 
-@router.post("/{lab_id}/reset", response_model=LabOut)
+@router.post("/{lab_id}/reset", response_model=LabOut, dependencies=[Depends(require_operator)])
 def reset_lab(lab_id: UUID, manager: LabManager = Depends(get_manager)):
     return manager.reset(lab_id)

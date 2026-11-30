@@ -20,6 +20,8 @@ from .api_schemas import AuditOut, ResponseOut
 from .service import ResponseManager
 from ..targets.resolve import get_client_factory
 from ..targets.service import ClientFactory
+from ..auth.deps import get_current_user, require_approver, require_operator
+from ..models import User
 
 router = APIRouter(tags=["responses"])
 
@@ -31,26 +33,27 @@ def get_response_manager(
     adapter: LabAdapter = Depends(get_adapter),
     settings: Settings = Depends(get_settings),
     client_factory: ClientFactory = Depends(get_client_factory),
+    user: User = Depends(get_current_user),
 ) -> ResponseManager:
     return ResponseManager(
         session, engine, target_clients, adapter=adapter, container_targets=settings.container_targets,
-        settings=settings, client_factory=client_factory,
+        settings=settings, client_factory=client_factory, actor=user.username,
     )
 
 
 # These endpoints declare no request body on purpose: the action, its parameters
 # and the target all come from the scenario and the lab configuration.
-@router.post("/incidents/{incident_id}/responses", response_model=ResponseOut, status_code=201)
+@router.post("/incidents/{incident_id}/responses", response_model=ResponseOut, status_code=201, dependencies=[Depends(require_operator)])
 def request_response(incident_id: UUID, manager: ResponseManager = Depends(get_response_manager)):
     return manager.request(incident_id)
 
 
-@router.post("/responses/{response_id}/approve", response_model=ResponseOut)
+@router.post("/responses/{response_id}/approve", response_model=ResponseOut, dependencies=[Depends(require_approver)])
 def approve_response(response_id: UUID, manager: ResponseManager = Depends(get_response_manager)):
     return manager.approve(response_id)
 
 
-@router.post("/responses/{response_id}/reject", response_model=ResponseOut)
+@router.post("/responses/{response_id}/reject", response_model=ResponseOut, dependencies=[Depends(require_approver)])
 def reject_response(response_id: UUID, manager: ResponseManager = Depends(get_response_manager)):
     return manager.reject(response_id)
 

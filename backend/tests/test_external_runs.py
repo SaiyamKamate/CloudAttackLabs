@@ -28,7 +28,7 @@ from app.targets.integration_client import IntegrationClient
 from app.targets.resolve import get_client_factory
 from app.targets.service import make_rechecker, pinned_of
 
-from conftest import FakeAdapter, FakeTarget
+from conftest import FakeAdapter, FakeTarget, as_user
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shopcloud"))
 from shop.main import create_app as create_shop  # noqa: E402
@@ -89,6 +89,7 @@ def script_calls(monkeypatch, shop):
 def api(file_engine, shop, script_calls):
     adapter = FakeAdapter()
     app = create_app()
+    as_user(app)
     fast = dataclasses.replace(
         get_settings(),
         telemetry_collect_interval_seconds=0.1,

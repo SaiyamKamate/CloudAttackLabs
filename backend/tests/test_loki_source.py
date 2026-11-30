@@ -35,7 +35,7 @@ from app.telemetry.loki import LokiSource, parse_query_range  # noqa: E402
 from app.telemetry.normalize import RunContext, normalize  # noqa: E402
 from app.telemetry.source import DockerLogSource, TelemetrySourceError  # noqa: E402
 
-from conftest import FakeAdapter, FakeTarget  # noqa: E402
+from conftest import FakeAdapter, FakeTarget, as_user  # noqa: E402
 
 API = "/api/v1"
 TERMINAL = {"completed", "incomplete", "failed", "cleaned_up"}
@@ -308,6 +308,7 @@ def make_client(file_engine, **settings_over):
     adapter = FakeAdapter()
     target = FakeTarget(adapter)
     app = create_app()
+    as_user(app)
 
     def _session():
         with Session(file_engine, expire_on_commit=False) as session:

@@ -28,6 +28,7 @@ from app.scenario_engine.runner import RunResult  # noqa: E402
 import test_runs_api as runs  # noqa: E402
 from test_runs_api import _clear_active_labs, file_engine  # noqa: E402,F401
 from test_unauthorized_resource_access import good_summary, log_record  # noqa: E402
+from conftest import as_user  # noqa: E402
 
 API = "/api/v1"
 RULES_DIR = ROOT / "rules"
@@ -341,6 +342,7 @@ def run_client(file_engine, adapter_r, monkeypatch):
     from app.main import create_app
 
     app = create_app()
+    as_user(app)
 
     def _session():
         with Session(file_engine, expire_on_commit=False) as session:

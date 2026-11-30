@@ -13,4 +13,5 @@ COPY alembic alembic
 COPY app app
 
 # Runs as root so it can use the mounted Docker socket.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host ${BACKEND_HOST:-127.0.0.1} --port ${BACKEND_PORT:-8000}"]
+# Migrate, create the first admin if there are no users yet (CAL_ADMIN_*), then serve.
+CMD ["sh", "-c", "alembic upgrade head && python -m app.auth.cli bootstrap && exec uvicorn app.main:app --host ${BACKEND_HOST:-127.0.0.1} --port ${BACKEND_PORT:-8000}"]

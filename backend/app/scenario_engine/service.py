@@ -50,6 +50,7 @@ from .preflight import run_preflight
 from .verification import run_verification
 from ..targets.resolve import ResolvedTarget, is_external, require_authorization, resolve_lab_target
 from ..targets.service import ClientFactory, TargetService, default_client_factory
+from ..connectors.capabilities import find as find_capability
 from ..telemetry.integration import IntegrationFeedSource
 
 log = logging.getLogger("cloudattacklab.scenarios")
@@ -155,11 +156,21 @@ class ScenarioService:
             if not resolved.url_check.allowed:
                 raise ApiError(409, "target_url_refused", resolved.url_check.error)
             # Prove, now, that the same application still answers with the key.
-            TargetService(self.session, self.settings, client_factory=self.client_factory, actor=self.actor).verify(
-                target_row.id
+            targets = TargetService(
+                self.session, self.settings, client_factory=self.client_factory, actor=self.actor,
+                scenarios=self.engine.list(),
             )
+            targets.verify(target_row.id)
             if target_row.telemetry_verified_at is None:
                 raise ApiError(409, "not_verified", f"Verify the telemetry integration of '{target_row.name}' first.")
+            # The target must still offer everything the scenario needs (from the handshake just made).
+            capability = find_capability(targets.capabilities(target_row), f"scenario:{scenario.id}")
+            if capability is None or not capability.supported:
+                raise ApiError(
+                    409, "capability_missing",
+                    f"'{target_row.name}' cannot run '{scenario.id}': "
+                    f"{capability.reason if capability else 'no connector supports it'}.",
+                )
             # Registration is not permission: an explicit, active authorization must name this scenario.
             authorization = require_authorization(target_row, scenario.id)
         else:

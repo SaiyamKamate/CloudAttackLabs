@@ -46,7 +46,7 @@ from app.schemas.scenario import load_scenario  # noqa: E402
 from app.telemetry.container import make_docker_event_normalizer, make_falco_normalizer  # noqa: E402
 from app.telemetry.normalize import RunContext  # noqa: E402
 
-from conftest import FakeAdapter, FakeTarget  # noqa: E402
+from conftest import FakeAdapter, FakeTarget, as_user  # noqa: E402
 
 API = "/api/v1"
 TERMINAL = {"completed", "incomplete", "failed", "cleaned_up"}
@@ -186,6 +186,7 @@ def file_engine(tmp_path):
 
 def make_client(file_engine, lab, **settings_over):
     app = create_app()
+    as_user(app)
 
     def _session():
         with Session(file_engine, expire_on_commit=False) as session:
