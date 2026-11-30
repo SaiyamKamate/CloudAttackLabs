@@ -1,0 +1,55 @@
+# CloudAttackLab risk model (docs/risk-model.md).
+#
+# An incident's risk score is the sum of the factors below, limited to 0-100.
+# Every factor's points, the input it was computed from, and a sentence saying
+# why are stored with each assessment, together with this model's version.
+#
+# Change a weight here, raise `version`, rebuild and restart the backend
+# (docker compose up -d --build backend: this file is part of the image), then reassess open
+# incidents (Settings > Risk model, or POST /api/v1/risk/reassess as an admin).
+# Earlier assessments keep the version they were made with.
+#
+# With these values a bundled-lab incident scores exactly what the 0.3 heuristic
+# gave (asset criticality "medium" adds 0, and run-scoped telemetry never adds
+# evidence after an incident was opened), so existing scores stay comparable.
+version: "2.0"
+
+# Score ranges for each level, lowest first. The first must start at 0.
+levels:
+  - {name: low, min_score: 0}
+  - {name: medium, min_score: 25}
+  - {name: high, min_score: 50}
+  - {name: critical, min_score: 75}
+
+factors:
+  # Points for the highest severity among the incident's alerts.
+  severity:
+    points: {info: 10, low: 25, medium: 40, high: 60, critical: 80}
+
+  # Points per event over the detection threshold, summed over the alerts.
+  volume:
+    points_per_event: 2
+    max_points: 20
+
+  # Points for each correlated alert beyond the first.
+  correlated_alerts:
+    points_per_alert: 5
+    max_points: 15
+
+  # How important the affected asset is: the registered target's criticality,
+  # or `bundled_lab` for the bundled Docker lab.
+  asset_criticality:
+    points: {low: -5, medium: 0, high: 10, critical: 20}
+    bundled_lab: medium
+
+  # Evidence that keeps arriving after the incident was opened, within the last
+  # `window_minutes` before the assessment. Run-scoped telemetry (today) never
+  # adds such events; continuous collection (roadmap Phase 4) will.
+  ongoing_activity:
+    window_minutes: 15
+    points: 10
+
+  # A response verified as working and still applied lowers the score by this
+  # much. Once cleanup or a lab reset reverted it, it no longer counts.
+  verified_response:
+    points: 20

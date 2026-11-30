@@ -193,13 +193,50 @@ class Incident(Base):
     run_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("scenario_runs.id"))
     title: Mapped[str] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(20), default=IncidentStatus.open.value)
-    risk_score: Mapped[Optional[int]] = mapped_column(Integer)  # 0-100, simple explainable heuristic
+    # The latest risk assessment (app/risk/), kept here for every existing reader;
+    # the full history is in incident_risk_assessments.
+    risk_score: Mapped[Optional[int]] = mapped_column(Integer)  # 0-100, explainable
     risk_explanation: Mapped[Optional[str]] = mapped_column(Text)
+    risk_level: Mapped[Optional[str]] = mapped_column(String(20))  # a level name from the risk model
     correlation_key: Mapped[Optional[str]] = mapped_column(String(200), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     alerts: Mapped[list["Alert"]] = relationship(back_populates="incident")
     responses: Mapped[list["ResponseAction"]] = relationship(back_populates="incident")
+    risk_assessments: Mapped[list["IncidentRiskAssessment"]] = relationship(
+        back_populates="incident", order_by="IncidentRiskAssessment.assessed_at"
+    )
+
+
+class RiskTrigger(str, Enum):
+    """Why an incident's risk was assessed."""
+
+    new_alert = "new_alert"                    # an alert joined the incident
+    response_verified = "response_verified"    # a response was verified as working
+    response_reverted = "response_reverted"    # cleanup or a lab reset reverted a response
+    manual = "manual"                          # an operator asked for it
+    model_changed = "model_changed"            # an admin reassessed open incidents with the current model
+    migrated = "migrated"                      # the score from before the history existed (migration 0005)
+
+
+class IncidentRiskAssessment(Base):
+    """One risk assessment of one incident: score, level, every factor, the model version and why."""
+
+    __tablename__ = "incident_risk_assessments"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id"), index=True)
+    assessed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    trigger: Mapped[str] = mapped_column(String(30))
+    actor: Mapped[str] = mapped_column(String(64))
+    score: Mapped[int] = mapped_column(Integer)
+    level: Mapped[str] = mapped_column(String(20))
+    previous_score: Mapped[Optional[int]] = mapped_column(Integer)
+    model_version: Mapped[str] = mapped_column(String(40))
+    factors: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # [{key, points, value, reason}]
+    explanation: Mapped[str] = mapped_column(Text)
+
+    incident: Mapped[Incident] = relationship(back_populates="risk_assessments")
 
 
 class Alert(Base):

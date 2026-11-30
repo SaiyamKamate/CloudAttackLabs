@@ -24,6 +24,8 @@ class IncidentOut(BaseModel):
     # 0-100 heuristic and how it was reached; null for an incident that was never scored.
     risk_score: Optional[int]
     risk_explanation: Optional[str]
+    # The level of the latest assessment (a level name from the risk model); null if never scored.
+    risk_level: Optional[str] = None
 
 
 class Evidence(BaseModel):
