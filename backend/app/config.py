@@ -65,6 +65,11 @@ class Settings:
     target_allowed_ports: tuple[int, ...] = (8090,)
     target_authorization_max_minutes: int = 60
     integration_timeout_seconds: float = 5
+    # Dashboard login (app/auth/).
+    session_ttl_hours: float = 12
+    session_cookie_secure: bool = False   # True only if the dashboard is served over HTTPS
+    login_max_failures: int = 5           # failed logins in a row before the account is locked ...
+    login_lock_minutes: int = 5           # ... for this long
 
 
 TELEMETRY_SOURCES = ("docker", "loki")
@@ -128,6 +133,10 @@ def get_settings() -> Settings:
         target_allowed_ports=tuple(int(p) for p in _csv("TARGET_ALLOWED_PORTS", "8090")),
         target_authorization_max_minutes=int(os.environ.get("TARGET_AUTHORIZATION_MAX_MINUTES", "60")),
         integration_timeout_seconds=float(os.environ.get("INTEGRATION_TIMEOUT_SECONDS", "5")),
+        session_ttl_hours=float(os.environ.get("SESSION_TTL_HOURS", "12")),
+        session_cookie_secure=_flag("SESSION_COOKIE_SECURE"),
+        login_max_failures=int(os.environ.get("LOGIN_MAX_FAILURES", "5")),
+        login_lock_minutes=int(os.environ.get("LOGIN_LOCK_MINUTES", "5")),
     )
 
 

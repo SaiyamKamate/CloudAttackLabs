@@ -83,6 +83,14 @@ def _event_row(event: NormalizedEvent, raw: dict) -> Event:
         container_id=event.container_id,
         rule_id=event.rule_id,
         correlation_key=event.correlation_key,
+        target_id=event.target_id,
+        provider=event.provider,
+        actor=event.actor,
+        action=event.action,
+        outcome=event.outcome,
+        cloud_account=event.cloud_account,
+        region=event.region,
+        synthetic=event.synthetic,
         raw=raw,
     )
 

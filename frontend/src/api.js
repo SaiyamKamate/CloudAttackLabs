@@ -3,8 +3,20 @@
 // Paths are relative ("/api/v1/..."), so in development Vite's proxy forwards
 // them to the backend and in the container nginx does the same. All times are
 // UTC and all bodies are JSON (see docs/api-contract.md).
+//
+// Login: the session is an HttpOnly cookie set by POST /auth/login, which the
+// browser sends by itself (same origin). Requests that change something also
+// send the CSRF token from the readable `cal_csrf` cookie in X-CSRF-Token.
+// A 401 from any endpoint means the session ended: the app shows the login.
 
 const BASE = '/api/v1'
+const SAFE = ['GET', 'HEAD', 'OPTIONS']
+export const SESSION_ENDED = 'cal:session-ended'
+
+function csrfToken() {
+  const match = document.cookie.split('; ').find((c) => c.startsWith('cal_csrf='))
+  return match ? decodeURIComponent(match.slice('cal_csrf='.length)) : ''
+}
 
 // Thrown for anything that goes wrong: a network failure or a 4xx/5xx body.
 export class ApiError extends Error {
@@ -18,10 +30,14 @@ export class ApiError extends Error {
 
 async function request(path, { method = 'GET', body } = {}) {
   let response
+  const headers = {}
+  if (body) headers['Content-Type'] = 'application/json'
+  if (!SAFE.includes(method)) headers['X-CSRF-Token'] = csrfToken()
   try {
     response = await fetch(BASE + path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers,
+      credentials: 'same-origin',
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
@@ -39,6 +55,9 @@ async function request(path, { method = 'GET', body } = {}) {
     }
   }
 
+  if (response.status === 401 && path !== '/auth/login') {
+    window.dispatchEvent(new Event(SESSION_ENDED))
+  }
   if (!response.ok) {
     // The backend's error shape is { error, detail }.
     const detail = (data && (data.detail || data.error)) || `Request failed (HTTP ${response.status})`
@@ -48,8 +67,16 @@ async function request(path, { method = 'GET', body } = {}) {
 }
 
 export const api = {
-  // Health: the backend answers and can reach its database.
+  // Health: the backend answers and can reach its database (no login needed).
   getHealth: () => request('/health'),
+
+  // Login and users. Roles: viewer < operator < approver < admin.
+  login: (username, password) => request('/auth/login', { method: 'POST', body: { username, password } }),
+  logout: () => request('/auth/logout', { method: 'POST' }),
+  me: () => request('/auth/me'),
+  listUsers: () => request('/users'),
+  createUser: (body) => request('/users', { method: 'POST', body }),
+  updateUser: (userId, body) => request(`/users/${userId}`, { method: 'PATCH', body }),
 
   // Labs
   listLabs: () => request('/labs'),
@@ -88,12 +115,15 @@ export const api = {
   listAudit: (params = {}) => request('/audit' + query(params)),
 
   // Target Management: applications registered by URL that run outside the
-  // platform (V1: ShopCloud). The secrets are sent once and never returned.
+  // platform, through a connector (ShopCloud integration, plain HTTP). The
+  // secrets are sent once and never returned.
+  listConnectors: () => request('/targets/connectors'),
   listTargets: () => request('/targets'),
   getTarget: (targetId) => request(`/targets/${targetId}`),
   registerTarget: (body) => request('/targets', { method: 'POST', body }),
   verifyTarget: (targetId) => request(`/targets/${targetId}/verify`, { method: 'POST' }),
   verifyTargetTelemetry: (targetId) => request(`/targets/${targetId}/verify-telemetry`, { method: 'POST' }),
+  checkTargetHealth: (targetId) => request(`/targets/${targetId}/health`, { method: 'POST' }),
   authorizeTarget: (targetId, body) => request(`/targets/${targetId}/authorizations`, { method: 'POST', body }),
   revokeAuthorization: (targetId, authorizationId) =>
     request(`/targets/${targetId}/authorizations/${authorizationId}/revoke`, { method: 'POST' }),

@@ -3,7 +3,8 @@
 #
 #   scripts/start.sh                 platform: database, backend, dashboard
 #   scripts/start.sh --monitoring    also Loki, Alloy and Grafana
-#   scripts/start.sh --lab           also start the newest lab (ShopCloud, test container)
+#   scripts/start.sh --lab           also start the bundled lab (ShopCloud, test container);
+#                                    registered targets run on their own and are never started
 #   scripts/start.sh --build         rebuild the images first (after `git pull`)
 #
 # Without --build nothing is rebuilt: images are only built when they are missing.
@@ -11,7 +12,7 @@
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; }
 
 WITH_MONITORING=false
 WITH_LAB=false
@@ -54,7 +55,8 @@ if $WITH_MONITORING; then
 fi
 $healthy || { recovery_hints; exit 1; }
 
-lab="$(latest_lab || true)"
+api_login || { recovery_hints; exit 1; }  # once, here: $(...) below runs in subshells
+lab="$(bundled_lab || true)"
 if [ -n "$lab" ]; then
   IFS=$'\t' read -r lab_id lab_name lab_status <<<"$lab"
   if $WITH_LAB && [ "$lab_status" != running ]; then

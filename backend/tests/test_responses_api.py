@@ -20,6 +20,7 @@ from app.response_manager.verification import WRONG_PASSWORD  # noqa: E402
 from app.scenario_engine.engine import ScenarioEngine  # noqa: E402
 
 from test_detection import add_failures  # noqa: E402
+from conftest import TEST_USERNAME  # noqa: E402
 
 API = "/api/v1"
 LIMIT_ON = {"enabled": True, "max_attempts": 5, "window_seconds": 60}
@@ -198,7 +199,7 @@ def test_reject_changes_nothing_on_the_target(client, seeded, target, db):
     assert rejected.status_code == 200
     rejected = rejected.json()
     assert rejected["status"] == "rejected"
-    assert rejected["decided_by"] == "anonymous" and rejected["decided_at"] is not None
+    assert rejected["decided_by"] == TEST_USERNAME and rejected["decided_at"] is not None
     assert rejected["executed_at"] is None and rejected["verification_result"] is None
 
     # A rejected response can no longer be approved.
@@ -210,7 +211,7 @@ def test_reject_changes_nothing_on_the_target(client, seeded, target, db):
     assert target.rate_limit["enabled"] is False
     assert audit_actions(db, body["id"]) == ["response.requested", "response.rejected"]
     decided = db.scalars(select(AuditLog).where(AuditLog.action == "response.rejected")).one()
-    assert decided.actor == "anonymous" and decided.detail["decided_by"] == "anonymous"
+    assert decided.actor == TEST_USERNAME and decided.detail["decided_by"] == TEST_USERNAME
 
     # After a rejection a new response may be requested.
     assert request_response(client, seeded).status_code == 201
@@ -224,7 +225,7 @@ def test_approve_executes_then_verifies(client, seeded, target, db):
     approved = response.json()
 
     assert approved["status"] == "verified"
-    assert approved["decided_by"] == "anonymous"
+    assert approved["decided_by"] == TEST_USERNAME
     assert approved["decided_at"] and approved["executed_at"] and approved["verified_at"]
 
     # Executed: one call, with enabled=true and the scenario's values.
@@ -244,7 +245,7 @@ def test_approve_executes_then_verifies(client, seeded, target, db):
         "response.requested", "response.approved", "response.executed", "response.verified",
     ]
     approval = db.scalars(select(AuditLog).where(AuditLog.action == "response.approved")).one()
-    assert approval.actor == "anonymous" and approval.detail["decided_by"] == "anonymous"
+    assert approval.actor == TEST_USERNAME and approval.detail["decided_by"] == TEST_USERNAME
     executed = db.scalars(select(AuditLog).where(AuditLog.action == "response.executed")).one()
     assert executed.detail["sent"] == LIMIT_ON
 
@@ -356,12 +357,12 @@ def test_audit_endpoint_lists_the_trail_newest_first(client, seeded):
     assert [row["action"] for row in rows] == [
         "response.reverted", "response.verified", "response.executed", "response.approved", "response.requested",
     ]
-    assert all(row["actor"] == "anonymous" for row in rows)
+    assert all(row["actor"] == TEST_USERNAME for row in rows)
 
     everything = client.get(f"{API}/audit").json()
     assert "cleanup" in {row["action"] for row in everything}
     assert len(client.get(f"{API}/audit", params={"limit": 2}).json()) == 2
-    assert client.get(f"{API}/audit", params={"action": "response.approved"}).json()[0]["detail"]["decided_by"] == "anonymous"
+    assert client.get(f"{API}/audit", params={"action": "response.approved"}).json()[0]["detail"]["decided_by"] == TEST_USERNAME
 
 
 def test_get_unknown_response_is_404(client):

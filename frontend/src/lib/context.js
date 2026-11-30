@@ -17,3 +17,10 @@ export function useUI() {
 export function usePlatform() {
   return useContext(PlatformContext)
 }
+
+// The logged-in user: { user, can(role), logout() }. Roles: viewer < operator < approver < admin.
+export const AuthContext = createContext(null)
+
+export function useAuth() {
+  return useContext(AuthContext)
+}

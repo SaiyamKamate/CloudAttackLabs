@@ -30,6 +30,15 @@ class EventOut(BaseModel):
     container_id: Optional[str]
     rule_id: Optional[str]
     correlation_key: Optional[str]
+    # schema 1.1
+    target_id: Optional[UUID] = None
+    provider: Optional[str] = None
+    actor: Optional[str] = None
+    action: Optional[str] = None
+    outcome: Optional[str] = None
+    cloud_account: Optional[str] = None
+    region: Optional[str] = None
+    synthetic: Optional[bool] = False
 
 
 class EventDetail(EventOut):

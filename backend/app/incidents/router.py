@@ -8,10 +8,10 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
 from ..db import get_session
 from ..errors import ApiError
-from ..models import Incident
+from ..auth.deps import require_operator
+from ..models import Incident, User
 from .api_schemas import IncidentDetail, IncidentOut
 from .service import close_incident
 from .timeline import build_timeline
@@ -46,9 +46,9 @@ def get_incident(incident_id: UUID, session: Session = Depends(get_session)):
 
 
 @router.post("/incidents/{incident_id}/close", response_model=IncidentOut)
-def close(incident_id: UUID, session: Session = Depends(get_session)):
+def close(incident_id: UUID, session: Session = Depends(get_session), user: User = Depends(require_operator)):
     """Close an incident (no request body). 409 if it is already closed or a response is undecided."""
-    incident = close_incident(session, _incident(session, incident_id), actor=audit.ANONYMOUS_ACTOR)
+    incident = close_incident(session, _incident(session, incident_id), actor=user.username)
     session.commit()
     return incident
 

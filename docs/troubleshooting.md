@@ -32,7 +32,7 @@ Run every command from the repository's root folder, inside WSL if you use Windo
 | "Grafana did not answer" and `docker compose logs grafana` says `GF_SECURITY_ADMIN_PASSWORD is empty` | No Grafana password in `.env` | Set `GF_SECURITY_ADMIN_PASSWORD` in `.env`, then `scripts/start.sh --monitoring` |
 | "The backend could not start lab ..." | ShopCloud's image did not build, or port 8081 is taken | Open the dashboard's Lab page for the reason, or `docker compose -f lab/docker-compose.lab.yml logs shopcloud` |
 
-The Lab page and `scripts/status.sh` show the lab's state as the backend sees it; `docker compose ps -a` and `docker compose logs <service>` show the platform's containers. Persistent data is only in the `cloudattacklab_pgdata` volume, and only `scripts/reset.sh` (after you type `delete`) or `docker compose down -v` removes it.
+The Lab page and `scripts/status.sh` show the lab's state as the backend sees it; `docker compose ps -a` and `docker compose logs <service>` show the platform's containers. Persistent data is in the `cloudattacklab_pgdata` volume, and the key for registered targets' encrypted secrets is in the `cloudattacklab_secrets` volume. Only `scripts/reset.sh` (after you type `delete`) or `docker compose down -v` removes them, and it removes both.
 
 ## Vite does not notice saved files on a Windows drive
 

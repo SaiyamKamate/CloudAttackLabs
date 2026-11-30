@@ -29,6 +29,16 @@
       "title": "EventType",
       "type": "string"
     },
+    "Outcome": {
+      "enum": [
+        "success",
+        "failure",
+        "denied",
+        "unknown"
+      ],
+      "title": "Outcome",
+      "type": "string"
+    },
     "Severity": {
       "enum": [
         "info",
@@ -114,7 +124,7 @@
       "type": "string"
     },
     "schema_version": {
-      "default": "1.0",
+      "default": "1.1",
       "title": "Schema Version",
       "type": "string"
     },
@@ -194,6 +204,108 @@
       "default": null,
       "description": "Events sharing this key belong together, e.g. 'run:<run_id>|ip:<source_ip>'.",
       "title": "Correlation Key"
+    },
+    "target_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Registered target the event is about, if any.",
+      "title": "Target Id"
+    },
+    "provider": {
+      "anyOf": [
+        {
+          "maxLength": 20,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Where the target runs: 'local' today; 'aws', 'kubernetes' later.",
+      "title": "Provider"
+    },
+    "actor": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The principal that acted: a user name, later an IAM ARN.",
+      "title": "Actor"
+    },
+    "action": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What was attempted, e.g. 'POST /api/login' or 'iam:AttachUserPolicy'.",
+      "title": "Action"
+    },
+    "outcome": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Outcome"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "How the attempt ended."
+    },
+    "cloud_account": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Cloud account id, if any.",
+      "title": "Cloud Account"
+    },
+    "region": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Cloud region, if any.",
+      "title": "Region"
+    },
+    "synthetic": {
+      "default": false,
+      "description": "True only for an event made up for a test or demonstration; never for real activity.",
+      "title": "Synthetic",
+      "type": "boolean"
     }
   },
   "required": [

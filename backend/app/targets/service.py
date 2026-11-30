@@ -1,13 +1,21 @@
-"""Target Management: register, verify, verify telemetry, authorize, revoke.
+"""Target Management: register, verify, verify telemetry, check health, authorize, revoke.
 
 Registration and authorization are separate steps (plan section 11):
 
     registered --verify--> verified --verify telemetry--> (telemetry verified) --authorize--> runs allowed
 
-- Registering checks the URL against the policy and sends nothing.
-- Verifying sends only GET /health and the signed handshake.
-- Verifying telemetry asks the target for one test event and reads it back
-  through the signed event feed.
+What each step sends, and what a verified target can do, depends on its
+connector (app/connectors/): the ShopCloud integration, or a plain HTTP
+application. This service keeps the parts common to all of them:
+
+- Registering checks the URL against the policy and sends nothing. Secrets are
+  checked against the connector's fields and stored encrypted (target_secrets).
+- Verifying asks the connector to prove the connection (for ShopCloud: GET
+  /health and the signed handshake).
+- Verifying telemetry asks the connector to prove a fresh record arrives.
+- The capability list (connectors/capabilities.py) is recomputed and stored
+  after each step. A scenario can only be authorized, and only run, while its
+  `scenario:<id>` capability is supported.
 - Only an active, unexpired authorization that names the scenario allows
   scenario traffic (checked by the Scenario Engine before every run).
 
@@ -15,7 +23,6 @@ Every step writes an audit row. Secrets never appear in audit rows or answers.
 """
 from __future__ import annotations
 
-import secrets
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -28,15 +35,20 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..config import Settings
 from ..errors import ApiError
-from ..models import AuthorizationStatus, Lab, LabStatus, Target, TargetAuthorization, TargetStatus
-from .integration_client import IntegrationClient, IntegrationError, Pinned, handshake_proof
+from ..connectors.base import CheckContext, ConnectorError, NotSupported, TargetConnector
+from ..connectors.capabilities import CapabilityCheck, evaluate, find
+from ..connectors.registry import CONNECTORS, get_connector
+from ..models import (
+    AuthorizationStatus, Lab, LabStatus, Target, TargetAuthorization, TargetCapability, TargetStatus,
+    TelemetrySourceRecord,
+)
+from ..schemas.scenario import ScenarioDefinition
+from ..secret_store import SecretStoreError
+from .integration_client import IntegrationClient, IntegrationError, Pinned
 from .url_policy import UrlRefused, check_pinned, check_url
 
-SUPPORTED_KINDS = ("shopcloud",)
-TELEMETRY_SCHEMA = "shopcloud.security_event/1"
-REQUIRED_CAPABILITIES = ("login_endpoint", "rate_limit_control", "telemetry_feed_v1")
 EXTERNAL = "external"  # labs.environment of a registered target's lab
-TELEMETRY_CHECK_SECONDS = 10.0
+CRITICALITIES = ("low", "medium", "high", "critical")
 
 ClientFactory = Callable[[Target, Settings], IntegrationClient]
 
@@ -85,7 +97,7 @@ def make_rechecker(settings: Settings) -> Callable[[Pinned], None]:
 def default_client_factory(target: Target, settings: Settings) -> IntegrationClient:
     return IntegrationClient(
         pinned_of(target),
-        target.integration_key,
+        target.integration_key or "",
         recheck=make_rechecker(settings),
         timeout_seconds=settings.integration_timeout_seconds,
     )
@@ -99,6 +111,7 @@ class TargetService:
         *,
         client_factory: ClientFactory = default_client_factory,
         scenario_kinds: Optional[dict[str, str]] = None,  # scenario id -> its target kind
+        scenarios: Optional[list[ScenarioDefinition]] = None,  # the catalogue, for capabilities
         reserved_names: tuple[str, ...] = (),
         actor: str = audit.ANONYMOUS_ACTOR,
         sleep: Callable[[float], None] = time.sleep,
@@ -107,7 +120,10 @@ class TargetService:
         self.session = session
         self.settings = settings
         self.client_factory = client_factory
-        self.scenario_kinds = scenario_kinds or {}
+        self.scenarios = list(scenarios or [])
+        if scenario_kinds is None:
+            scenario_kinds = {s.id: s.target for s in self.scenarios if s.type == "application"}
+        self.scenario_kinds = scenario_kinds
         self.reserved_names = reserved_names
         self.actor = actor
         self._sleep = sleep
@@ -123,12 +139,48 @@ class TargetService:
             raise ApiError(404, "target_not_found", f"No target with id {target_id}.")
         return target
 
+    def connector(self, target: Target) -> TargetConnector:
+        connector = get_connector(target.kind)
+        if connector is None:
+            raise ApiError(409, "unsupported_kind", f"No connector for target kind '{target.kind}'.")
+        return connector
+
+    def capabilities(self, target: Target) -> list[CapabilityCheck]:
+        return evaluate(target, get_connector(target.kind), self.scenarios)
+
     # --- register ---------------------------------------------------------------
-    def register(self, *, name: str, kind: str, base_url: str, integration_key: str, control_token: str) -> Target:
-        if kind not in SUPPORTED_KINDS:
-            raise ApiError(422, "unsupported_kind", f"V1 supports only these target kinds: {', '.join(SUPPORTED_KINDS)}.")
+    def register(
+        self,
+        *,
+        name: str,
+        kind: str,
+        base_url: str,
+        integration_key: Optional[str] = None,
+        control_token: Optional[str] = None,
+        secrets: Optional[dict[str, str]] = None,
+        config: Optional[dict] = None,
+        criticality: str = "medium",
+    ) -> Target:
+        connector = get_connector(kind)
+        if connector is None:
+            raise ApiError(
+                422, "unsupported_kind",
+                f"There is no connector for '{kind}'. Available: {', '.join(sorted(CONNECTORS))}.",
+            )
         if name in self.reserved_names:
             raise ApiError(409, "target_name_taken", f"'{name}' is the name of a built-in lab target; choose another.")
+        if criticality not in CRITICALITIES:
+            raise ApiError(422, "invalid_criticality", f"criticality must be one of: {', '.join(CRITICALITIES)}.")
+        secret_values = dict(secrets or {})
+        if integration_key is not None:
+            secret_values["integration_key"] = integration_key
+        if control_token is not None:
+            secret_values["control_token"] = control_token
+        secret_values = _check_secrets(connector, secret_values)
+        try:
+            clean_config = connector.validate_config(dict(config or {}))
+        except ConnectorError as exc:
+            raise ApiError(422, "invalid_config", str(exc)) from None
         try:
             approved = check_url(
                 base_url,
@@ -148,23 +200,35 @@ class TargetService:
         target = Target(
             name=name,
             kind=kind,
+            connection_method=connector.connection_method,
+            config=clean_config or None,
+            criticality=criticality,
+            is_lab=True,
             base_url=approved.base_url,
             resolved_ip=approved.ip,
             port=approved.port,
-            integration_key=integration_key,
-            control_token=control_token,
             status=TargetStatus.registered.value,
             lab=lab,
         )
+        try:
+            for secret_name, value in secret_values.items():
+                target.set_secret(secret_name, value)
+        except SecretStoreError as exc:
+            raise ApiError(500, "secret_store_unavailable", str(exc)) from None
+        for spec in connector.telemetry_sources():
+            target.telemetry_sources.append(TelemetrySourceRecord(kind=spec.kind, description=spec.description))
         self.session.add_all([lab, target])
         try:
             self.session.flush()
         except IntegrityError:
             self.session.rollback()
             raise ApiError(409, "target_name_taken", f"A target or lab named '{name}' already exists.") from None
+        self._store_capabilities(target)
         self._audit(target, "target.registered", {
-            "name": name, "kind": kind, "base_url": approved.base_url, "resolved_ip": approved.ip,
-            "port": approved.port, "lab_id": str(lab.id),
+            "name": name, "kind": kind, "connection_method": connector.connection_method,
+            "base_url": approved.base_url, "resolved_ip": approved.ip, "port": approved.port,
+            "lab_id": str(lab.id), "config": clean_config, "criticality": criticality,
+            "secrets_stored": len(secret_values),  # a count only: never names or values
         })
         self.session.commit()
         return target
@@ -172,38 +236,38 @@ class TargetService:
     # --- verify the connection -----------------------------------------------------
     def verify(self, target_id: uuid.UUID) -> Target:
         target = self._usable(target_id)
-        client = self.client_factory(target, self.settings)
+        connector = self.connector(target)
         try:
-            health = client.health()
-            if not health.healthy:
-                raise IntegrationError(
-                    f"GET /health did not answer 200 {{\"status\": \"ok\"}}: "
-                    f"{health.error or f'HTTP {health.status_code}'}"
-                )
-            challenge = secrets.token_hex(32)
-            answer = client.handshake(challenge, str(target.id))
-            identity = _check_handshake(answer, target, challenge)
-        except IntegrationError as exc:
+            identity = connector.verify_connection(target, self._context(target))
+        except (ConnectorError, IntegrationError, SecretStoreError) as exc:
             target.status = TargetStatus.registered.value
             target.telemetry_verified_at = None
+            target.health_status = "unreachable"
+            target.last_health_at = utcnow()
+            target.last_health_error = str(exc)
             target.lab.status = LabStatus.error.value  # no run can start until it verifies again
+            self._store_capabilities(target)
             self._audit(target, "target.verify_failed", {"error": str(exc)})
             self.session.commit()
             raise ApiError(502, "handshake_failed", f"Connection check failed: {exc}") from None
 
-        if target.instance_id and target.instance_id != identity["instance_id"]:
+        if target.instance_id and identity.instance_id and target.instance_id != identity.instance_id:
             # Another instance answers now: its telemetry must be verified again.
             target.telemetry_verified_at = None
         target.status = TargetStatus.verified.value
-        target.instance_id = identity["instance_id"]
-        target.app_version = identity["app_version"]
-        target.capabilities = identity["capabilities"]
+        target.instance_id = identity.instance_id
+        target.app_version = identity.app_version
+        target.capabilities = list(identity.features)
         target.verified_at = utcnow()
+        target.health_status = "healthy"
+        target.last_health_at = target.verified_at
+        target.last_health_error = None
         # The lab row shows the target as running while it answers and proves its identity.
         target.lab.status = LabStatus.running.value
+        self._store_capabilities(target)
         self._audit(target, "target.verified", {
             "instance_id": target.instance_id, "app_version": target.app_version,
-            "capabilities": target.capabilities, "interface_version": identity["interface_version"],
+            "capabilities": target.capabilities, **identity.evidence,
         })
         self.session.commit()
         return target
@@ -211,49 +275,52 @@ class TargetService:
     # --- verify telemetry -------------------------------------------------------------
     def verify_telemetry(self, target_id: uuid.UUID) -> Target:
         target = self._usable(target_id)
+        connector = self.connector(target)
+        if not connector.telemetry_sources():
+            raise ApiError(
+                409, "telemetry_not_supported",
+                f"Telemetry is not supported: {connector.telemetry_unsupported_reason()}.",
+            )
         if target.status != TargetStatus.verified.value:
             raise ApiError(409, "not_verified", "Verify the connection first.")
-        client = self.client_factory(target, self.settings)
-        nonce = secrets.token_hex(16)
-        since = (utcnow() - timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
-            client.telemetry_test(nonce)
-            event = self._wait_for_test_event(client, target, nonce, since)
-        except IntegrationError as exc:
+            evidence = connector.verify_telemetry(target, self._context(target))
+        except NotSupported as exc:
+            raise ApiError(409, "telemetry_not_supported", f"Telemetry is not supported: {exc}.") from None
+        except (ConnectorError, IntegrationError, SecretStoreError) as exc:
             target.telemetry_verified_at = None
+            self._mark_sources(target, "failed", str(exc))
+            self._store_capabilities(target)
             self._audit(target, "target.telemetry_verify_failed", {"error": str(exc)})
             self.session.commit()
             raise ApiError(502, "telemetry_check_failed", f"Telemetry check failed: {exc}") from None
         target.telemetry_verified_at = utcnow()
-        self._audit(target, "target.telemetry_verified", {
-            "test_event_seq": event.get("seq"), "request_id": event.get("request_id"),
-            "schema": event.get("schema"), "instance_id": event.get("instance_id"),
-        })
+        self._mark_sources(target, "verified", None)
+        self._store_capabilities(target)
+        self._audit(target, "target.telemetry_verified", evidence)
         self.session.commit()
         return target
 
-    def _wait_for_test_event(self, client: IntegrationClient, target: Target, nonce: str, since: str) -> dict:
-        deadline = self._clock() + TELEMETRY_CHECK_SECONDS
-        while True:
-            after_seq = 0
-            for _ in range(20):  # at most 20 pages per look
-                page = client.events(since=since, after_seq=after_seq, limit=1000)
-                events = page.get("events")
-                if not isinstance(events, list):
-                    raise IntegrationError("the event feed did not return a list of events")
-                for event in events:
-                    if isinstance(event, dict) and event.get("test_nonce") == nonce:
-                        _check_record(event, target)
-                        return event
-                next_seq = page.get("next_seq")
-                if not events or not isinstance(next_seq, int) or next_seq <= after_seq:
-                    break
-                after_seq = next_seq
-            if self._clock() >= deadline:
-                raise IntegrationError(
-                    f"the test event did not appear in the event feed within {TELEMETRY_CHECK_SECONDS:g} s"
-                )
-            self._sleep(1)
+    # --- health ------------------------------------------------------------------------
+    def check_health(self, target_id: uuid.UUID) -> Target:
+        """One health request (no authentication, no scenario traffic). Audited only when it changes."""
+        target = self._usable(target_id)
+        connector = self.connector(target)
+        try:
+            result = connector.health(target, self._context(target))
+        except (ConnectorError, IntegrationError, SecretStoreError) as exc:
+            healthy, error = False, str(exc)
+        else:
+            healthy = result.healthy
+            error = None if healthy else (result.error or f"HTTP {result.status_code}")
+        before = target.health_status
+        target.health_status = "healthy" if healthy else "unreachable"
+        target.last_health_at = utcnow()
+        target.last_health_error = error
+        if before != target.health_status:
+            self._audit(target, "target.health_changed", {"from": before, "to": target.health_status, "error": error})
+        self.session.commit()
+        return target
 
     # --- authorize -------------------------------------------------------------------------
     def authorize(
@@ -267,6 +334,13 @@ class TargetService:
         max_runs: int,
     ) -> TargetAuthorization:
         target = self._usable(target_id)
+        connector = self.connector(target)
+        if not connector.runs_scenarios:
+            raise ApiError(
+                409, "scenarios_not_supported",
+                f"No scenario can run against a {connector.label} target: there is no target-side support "
+                "to confirm and control an experiment.",
+            )
         if target.status != TargetStatus.verified.value or target.telemetry_verified_at is None:
             raise ApiError(
                 409, "not_verified",
@@ -274,6 +348,8 @@ class TargetService:
             )
         if not acknowledgement:
             raise ApiError(422, "acknowledgement_required", "Confirm that this is a lab system you control.")
+        if not target.is_lab:
+            raise ApiError(409, "not_a_lab", f"Target '{target.name}' is not marked as a lab system.")
         scenario_ids = sorted(set(scenario_ids))
         wrong = [s for s in scenario_ids if self.scenario_kinds.get(s) != target.kind]
         if not scenario_ids or wrong:
@@ -283,6 +359,16 @@ class TargetService:
                 f"These scenarios cannot run against a '{target.kind}' target: {', '.join(wrong) or 'none given'}. "
                 f"Allowed: {', '.join(allowed) or 'none'}.",
             )
+        # Always checked: a service built without the scenario catalogue evaluates no
+        # scenario capability, so every requested scenario is refused (fail closed).
+        checks = self.capabilities(target)
+        missing = []
+        for scenario_id in scenario_ids:
+            check = find(checks, f"scenario:{scenario_id}")
+            if check is None or not check.supported:
+                missing.append(f"{scenario_id}: {check.reason if check else 'not evaluated'}")
+        if missing:
+            raise ApiError(422, "capability_missing", f"The target cannot run: {'; '.join(missing)}.")
         if not 1 <= duration_minutes <= self.settings.target_authorization_max_minutes:
             raise ApiError(
                 422, "invalid_duration",
@@ -342,6 +428,34 @@ class TargetService:
             raise ApiError(409, "target_disabled", f"Target '{target.name}' is disabled.")
         return target
 
+    def _context(self, target: Target) -> CheckContext:
+        return CheckContext(client=self.client_factory(target, self.settings), sleep=self._sleep, clock=self._clock)
+
+    def _mark_sources(self, target: Target, status: str, error: Optional[str]) -> None:
+        for source in target.telemetry_sources:
+            source.status = status
+            source.last_error = error
+            if status == "verified":
+                source.last_success_at = utcnow()
+
+    def _store_capabilities(self, target: Target) -> None:
+        """Keep target_capabilities in step with the evaluated list."""
+        checks = {c.capability: c for c in self.capabilities(target)}
+        rows = {row.capability: row for row in target.capability_rows}
+        for name, row in rows.items():
+            if name not in checks:
+                target.capability_rows.remove(row)
+        now = utcnow()
+        for name, check in checks.items():
+            row = rows.get(name)
+            if row is None:
+                target.capability_rows.append(TargetCapability(
+                    capability=name, status=check.status, reason=check.reason, evidence=check.evidence,
+                    updated_at=now,
+                ))
+            elif (row.status, row.reason) != (check.status, check.reason):
+                row.status, row.reason, row.evidence, row.updated_at = check.status, check.reason, check.evidence, now
+
     def _audit(self, target: Target, action: str, detail: dict) -> None:
         audit.record(
             self.session, actor=self.actor, action=action, object_type="target", object_id=str(target.id),
@@ -349,40 +463,27 @@ class TargetService:
         )
 
 
-def _check_handshake(answer: dict, target: Target, challenge: str) -> dict:
-    """The identity in a handshake answer, after checking it is ShopCloud and holds the key."""
-    instance_id = answer.get("instance_id")
-    if not isinstance(instance_id, str) or not 1 <= len(instance_id) <= 64:
-        raise IntegrationError("the handshake has no valid instance_id")
-    expected = handshake_proof(target.integration_key, challenge, str(target.id), instance_id)
-    proof = answer.get("proof")
-    if not isinstance(proof, str) or not secrets.compare_digest(proof, expected):
-        raise IntegrationError("the handshake proof is wrong: the application does not hold this integration key")
-    if answer.get("kind") != target.kind or answer.get("app") != target.kind:
-        raise IntegrationError(f"the application says it is '{answer.get('kind')}', not '{target.kind}'")
-    if answer.get("telemetry_schema") != TELEMETRY_SCHEMA:
-        raise IntegrationError(f"unsupported telemetry schema '{answer.get('telemetry_schema')}'")
-    capabilities = answer.get("capabilities")
-    if not isinstance(capabilities, list) or not all(isinstance(c, str) for c in capabilities):
-        raise IntegrationError("the handshake has no capability list")
-    missing = [c for c in REQUIRED_CAPABILITIES if c not in capabilities]
-    if missing:
-        raise IntegrationError(f"the application lacks required capabilities: {', '.join(missing)}")
-    app_version = answer.get("app_version")
-    interface_version = answer.get("interface_version")
-    return {
-        "instance_id": instance_id,
-        "app_version": app_version[:32] if isinstance(app_version, str) else None,
-        "interface_version": interface_version if isinstance(interface_version, str) else None,
-        "capabilities": capabilities[:20],
-    }
-
-
-def _check_record(event: dict, target: Target) -> None:
-    if event.get("schema") != TELEMETRY_SCHEMA:
-        raise IntegrationError(f"the test event has schema '{event.get('schema')}', not '{TELEMETRY_SCHEMA}'")
-    if event.get("instance_id") != target.instance_id:
-        raise IntegrationError("the test event comes from another instance than the one verified")
-    for field in ("timestamp", "event", "request_id"):
-        if not isinstance(event.get(field), str) or not event.get(field):
-            raise IntegrationError(f"the test event has no '{field}'")
+def _check_secrets(connector: TargetConnector, values: dict[str, str]) -> dict[str, str]:
+    """Exactly the connector's secret fields, each within its length limits."""
+    specs = {f.name: f for f in connector.secret_fields}
+    unknown = sorted(set(values) - set(specs))
+    if unknown:
+        raise ApiError(
+            422, "invalid_secrets", f"A {connector.label} target takes no secret named: {', '.join(unknown)}."
+        )
+    clean: dict[str, str] = {}
+    for spec in connector.secret_fields:
+        value = values.get(spec.name)
+        if value is None or value == "":
+            if spec.required:
+                raise ApiError(422, "invalid_secrets", f"'{spec.label}' is required.")
+            continue
+        if not isinstance(value, str):
+            raise ApiError(422, "invalid_secrets", f"'{spec.label}' must be text.")
+        if (spec.min_length and len(value) < spec.min_length) or (spec.max_length and len(value) > spec.max_length):
+            raise ApiError(
+                422, "invalid_secrets",
+                f"'{spec.label}' must be {spec.min_length or 1} to {spec.max_length or 'any'} characters.",
+            )
+        clean[spec.name] = value
+    return clean

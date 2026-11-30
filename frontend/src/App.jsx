@@ -4,6 +4,7 @@ import { useStoredState } from './lib/hooks.js'
 import { PAGE_LABELS } from './lib/nav.js'
 import UIProvider from './components/ui/UIProvider.jsx'
 import PlatformProvider from './components/layout/PlatformProvider.jsx'
+import AuthProvider from './components/layout/AuthProvider.jsx'
 import AppSidebar from './components/layout/AppSidebar.jsx'
 import TopNavigation from './components/layout/TopNavigation.jsx'
 import OverviewPage from './pages/OverviewPage.jsx'
@@ -38,9 +39,11 @@ const DETAIL_TITLES = { incidents: 'Incident investigation', runs: 'Run detail',
 export default function App() {
   return (
     <UIProvider>
-      <PlatformProvider>
-        <Shell />
-      </PlatformProvider>
+      <AuthProvider>
+        <PlatformProvider>
+          <Shell />
+        </PlatformProvider>
+      </AuthProvider>
     </UIProvider>
   )
 }

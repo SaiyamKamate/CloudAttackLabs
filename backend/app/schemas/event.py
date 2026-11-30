@@ -15,7 +15,9 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
+# 1.1 (Phase 1) adds the optional, provider-neutral fields below `correlation_key`.
+# A 1.0 event is still a valid 1.1 event.
 
 
 class EventSource(str, Enum):
@@ -53,6 +55,13 @@ class EventType(str, Enum):
     other = "other"
 
 
+class Outcome(str, Enum):
+    success = "success"
+    failure = "failure"
+    denied = "denied"
+    unknown = "unknown"
+
+
 class NormalizedEvent(BaseModel):
     """One normalized event. Field names follow the guide's table exactly."""
 
@@ -83,6 +92,25 @@ class NormalizedEvent(BaseModel):
     rule_id: Optional[str] = Field(default=None, description="Set for Falco events: the Falco rule name.")
     correlation_key: Optional[str] = Field(
         default=None, description="Events sharing this key belong together, e.g. 'run:<run_id>|ip:<source_ip>'."
+    )
+
+    # --- schema 1.1: provider-neutral context (all optional) -----------------
+    target_id: Optional[UUID] = Field(default=None, description="Registered target the event is about, if any.")
+    provider: Optional[str] = Field(
+        default=None, max_length=20, description="Where the target runs: 'local' today; 'aws', 'kubernetes' later."
+    )
+    actor: Optional[str] = Field(
+        default=None, max_length=200, description="The principal that acted: a user name, later an IAM ARN."
+    )
+    action: Optional[str] = Field(
+        default=None, max_length=120, description="What was attempted, e.g. 'POST /api/login' or 'iam:AttachUserPolicy'."
+    )
+    outcome: Optional[Outcome] = Field(default=None, description="How the attempt ended.")
+    cloud_account: Optional[str] = Field(default=None, max_length=32, description="Cloud account id, if any.")
+    region: Optional[str] = Field(default=None, max_length=32, description="Cloud region, if any.")
+    synthetic: bool = Field(
+        default=False,
+        description="True only for an event made up for a test or demonstration; never for real activity.",
     )
 
     @field_validator("timestamp")

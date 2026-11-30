@@ -13,7 +13,8 @@ Line numbers are those of 17 November 2026. What these controls do **not** cover
 | 5 | [Protected containers](#5-protected-containers) | `lab_manager/container.py`, `lab_manager/docker_adapter.py`, `response_manager/service.py` |
 | 6 | [Cleanup](#6-cleanup) | `schemas/scenario.py`, `scenario_engine/service.py`, `lab_manager/service.py`, `response_manager/revert.py` |
 | 7 | [Audit log](#7-audit-log) | `audit.py` and every service that changes something |
-| 8 | [No secrets in logs](#8-no-secrets-in-logs) | `shopcloud/shop/main.py`, `lab_manager/docker_adapter.py`, `scenarios/scripts/`, `startup.py` |
+| 8 | [No secrets in logs](#8-no-secrets-in-logs) | `shopcloud/shop/main.py`, `lab_manager/docker_adapter.py`, `scenarios/scripts/`, `startup.py`, `secret_store.py` |
+| 9 | [Login and roles](#9-login-and-roles) | `auth/`, `main.py`, every router |
 
 All backend paths are under `backend/app/`.
 
@@ -71,7 +72,9 @@ All backend paths are under `backend/app/`.
 - **Approve re-checks before it acts** ([`response_manager/service.py#L125`](../backend/app/response_manager/service.py#L125)): the lab must be running, and if the scenario's `response` section changed after the request, approval is refused with `response_out_of_date` and must be requested again.
 - **Reject changes nothing** ([`response_manager/service.py#L115`](../backend/app/response_manager/service.py#L115)).
 - **Every response is verified and reversible.** After executing, the response is checked (`login_returns_429`, `container_not_running`) and the result stored; cleanup and lab reset undo it and mark it `reverted`.
-- **Not covered:** there is no login, so the system cannot tell who approves. See [known limitations](known-limitations.md#no-dashboard-login).
+- **Only some roles may ask and decide.** Requesting a response needs the `operator` role, and approving or rejecting one needs `approver` (`require_operator` and `require_approver` in `response_manager/router.py`). The audit row names the logged-in user who decided (see [9. Login and roles](#9-login-and-roles)).
+- **A registered target needs its capability too.** Approving a response against a registered target also needs an active authorization and the target's `response:<action>` capability (`_external_target` in `response_manager/service.py`).
+- **Not covered:** the approver may be the same person who requested the response. There is no two-person rule yet. See [known limitations](known-limitations.md#login-is-local-and-single-factor).
 
 **Tests:** `backend/tests/test_responses_api.py`, `test_response_integration.py`.
 
@@ -111,8 +114,10 @@ All backend paths are under `backend/app/`.
 | Run | `run.start` (with the scenario and its parameters), `run.finish`, `run.failure`, `cleanup` (with each step's result and the responses reverted) |
 | Response | `response.requested`, `response.approved`, `response.rejected` (with who decided), `response.executed` (with what was sent), `response.verified`, `response.failed`, `response.reverted` |
 | Incident | `incident.closed` |
+| Target | `target.registered`, `target.register_refused`, `target.verified`, `target.verify_failed`, `target.telemetry_verified`, `target.telemetry_verify_failed`, `target.health_changed`, `target.authorized`, `target.authorization_revoked` |
+| Login and users | `auth.login`, `auth.login_failed` (with the reason), `auth.logout`, `user.created`, `user.updated` |
 
-Each row has a time, the actor, the action, the object and a JSON detail. The actor is always `anonymous`, because there is no login. The response panel and the incident timeline show these rows on the dashboard.
+Each row has a time, the actor, the action, the object and a JSON detail. Since version 0.4 the actor is the user name of the logged-in user who made the request. The router passes it to the service from the session, so a request body cannot set it. The command-line tool records `cli`, and rows written before 0.4 keep `anonymous`. No password, session token, CSRF token or target secret is ever written to an audit row. A target's registration records how many secrets were stored, never their names or values. The response panel and the incident timeline show these rows on the dashboard.
 
 ## 8. No secrets in logs
 
@@ -126,10 +131,29 @@ Each row has a time, the actor, the action, the object and a JSON detail. The ac
 - **The lab token is not on a command line.** The Docker adapter passes `LAB_CONTROL_TOKEN` to `docker compose` through the environment, not as an argument ([`lab_manager/docker_adapter.py#L176`](../backend/app/lab_manager/docker_adapter.py#L176)), so it does not show in process lists. The backend sends it only in the `X-Lab-Token` header to the checked lab URL.
 - **Audit details and verification results hold what was sent and the status codes received**, for example `POST /lab/rate-limit {"enabled":true,"max_attempts":5,"window_seconds":60}` and `401, 401, ..., 429`, never a password or token.
 - **The startup warning names only published defaults.** `check_default_credentials` ([`startup.py#L45`](../backend/app/startup.py#L45)) prints the value only when it is one of the published defaults (`lab-dev-token`, `change-me-lab-token`, `change-me-locally`), which are in this repository anyway. Your own values are never printed.
-- **`.env` is git-ignored** (`.gitignore`), and `.env.example` holds only placeholders.
+- **Target secrets are encrypted at rest.** A registered target's integration key and control token are encrypted with Fernet before they are written to `target_secrets` (`secret_store.py`). The API never returns them. The key is never stored in the database: it is the key file in the `cloudattacklab_secrets` Docker volume, or `CAL_SECRET_KEY` if set. See the [security model](security-model.md#secrets).
+- **Login secrets are hashed.** User passwords are stored only as scrypt hashes, and session and CSRF tokens only as SHA-256 hashes.
+- **`.env` is git-ignored** (`.gitignore`), and so is `.secrets/` (the key file when the backend runs outside Docker). `.env.example` holds only placeholders.
 - The November 2026 audit searched the logs of all eight containers and the `events`, `audit_log`, `response_actions` and `scenario_runs` tables and found no secrets.
 
 **Not covered:** the test accounts' passwords and the default tokens are published in the repository on purpose (they are test values). See [known limitations](known-limitations.md#default-credentials-are-for-local-use-only).
+
+## 9. Login and roles
+
+**Guarantee.** Only a logged-in user can read anything, and only a user whose role allows it can change anything. Every change is recorded under that user's name.
+
+**How it is enforced.**
+
+- **Every endpoint except two needs a session.** In `main.py`, every router except health and login is included with `Depends(require_viewer)`. `test_every_endpoint_but_health_and_login_needs_a_session` (`tests/test_auth.py`) walks the whole OpenAPI description and fails if any other endpoint answers without a session.
+- **Every write endpoint names its role** (`require_operator`, `require_approver` or `require_admin` from `auth/deps.py`). The table of roles is in the [security model](security-model.md#roles).
+- **Sessions and CSRF.** The session cookie is HttpOnly and SameSite=Strict. Every request that changes something must also carry the CSRF token in `X-CSRF-Token`, or it is refused with `403 csrf_failed` (`get_current_session` in `auth/deps.py`).
+- **Lockout.** Five wrong passwords in a row lock the account for 5 minutes.
+- **Role changes take effect at once.** Changing a user's role, password or active status ends all of that user's sessions, and the last active admin cannot be demoted or disabled (`AuthService.update_user`).
+- **Experiments against registered targets need an admin and verified capabilities.** Only an admin can authorize an experiment. Each scenario must be an application scenario for the target's kind, and its `scenario:<id>` capability must be `supported`. The capability check always runs. A service built without the scenario catalogue refuses every scenario rather than skipping the check (`TargetService.authorize`). A run checks the capability again after a fresh handshake.
+
+**Tests:** `backend/tests/test_auth.py`, `test_connectors.py`, `test_targets_api.py`.
+
+**Not covered:** passwords only (no second factor), and anyone who controls Docker on this machine controls the platform. See [known limitations](known-limitations.md#login-is-local-and-single-factor).
 
 ## Falco is privileged
 

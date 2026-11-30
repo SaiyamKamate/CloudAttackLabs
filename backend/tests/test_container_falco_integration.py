@@ -32,6 +32,7 @@ from app.lab_manager.docker_adapter import DockerComposeAdapter  # noqa: E402
 from app.lab_manager.router import get_adapter, get_target_clients  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.models import Base  # noqa: E402
+from conftest import as_user  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -82,6 +83,7 @@ def client(tmp_path):
         conn.exec_driver_sql("PRAGMA busy_timeout=5000")
 
     app = create_app()
+    as_user(app)
 
     def _session():
         with Session(engine, expire_on_commit=False) as session:

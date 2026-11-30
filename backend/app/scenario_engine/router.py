@@ -19,6 +19,8 @@ from .engine import ScenarioEngine
 from .service import ScenarioService
 from ..targets.resolve import get_client_factory
 from ..targets.service import ClientFactory
+from ..auth.deps import get_current_user, require_operator
+from ..models import User
 
 router = APIRouter(tags=["scenarios"])
 
@@ -46,8 +48,12 @@ def get_service(
     adapter: LabAdapter = Depends(get_adapter),
     detection: DetectionEngine = Depends(get_detection_engine),
     client_factory: ClientFactory = Depends(get_client_factory),
+    user: User = Depends(get_current_user),
 ) -> ScenarioService:
-    return ScenarioService(session, engine, target_clients, settings, adapter, detection, client_factory=client_factory)
+    return ScenarioService(
+        session, engine, target_clients, settings, adapter, detection,
+        client_factory=client_factory, actor=user.username,
+    )
 
 
 @router.get("/scenarios", response_model=list[ScenarioSummary])
@@ -60,7 +66,7 @@ def get_scenario(scenario_id: str, service: ScenarioService = Depends(get_servic
     return service.get_scenario(scenario_id)
 
 
-@router.post("/labs/{lab_id}/runs", response_model=RunOut, status_code=201)
+@router.post("/labs/{lab_id}/runs", response_model=RunOut, status_code=201, dependencies=[Depends(require_operator)])
 def start_run(lab_id: UUID, body: RunCreate, service: ScenarioService = Depends(get_service)):
     return service.start_run(lab_id, body.scenario_id)
 
@@ -70,6 +76,6 @@ def get_run(run_id: UUID, service: ScenarioService = Depends(get_service)):
     return service.get_run(run_id)
 
 
-@router.post("/runs/{run_id}/cleanup", response_model=RunOut)
+@router.post("/runs/{run_id}/cleanup", response_model=RunOut, dependencies=[Depends(require_operator)])
 def cleanup_run(run_id: UUID, service: ScenarioService = Depends(get_service)):
     return service.cleanup_run(run_id)

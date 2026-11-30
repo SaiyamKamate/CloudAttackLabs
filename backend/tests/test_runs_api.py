@@ -20,7 +20,7 @@ from app.models import AuditLog, Base, ScenarioRun  # noqa: E402
 from app.scenario_engine import service as service_module  # noqa: E402
 from app.scenario_engine.runner import RunResult  # noqa: E402
 
-from conftest import FakeAdapter, FakeTarget  # noqa: E402
+from conftest import FakeAdapter, FakeTarget, as_user  # noqa: E402
 
 API = "/api/v1"
 TERMINAL = {"completed", "incomplete", "failed", "cleaned_up"}
@@ -61,6 +61,7 @@ def target(adapter):
 @pytest.fixture
 def client(file_engine, adapter, target):
     app = create_app()
+    as_user(app)
 
     def _session():
         with Session(file_engine, expire_on_commit=False) as session:

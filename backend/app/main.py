@@ -11,6 +11,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from .auth.deps import require_viewer
+from .auth.router import router as auth_router
 from .config import get_settings
 from .db import get_session
 from .lab_manager.router import get_adapter
@@ -48,16 +50,18 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="CloudAttackLab", version="0.3.0", lifespan=lifespan)
+    app = FastAPI(title="CloudAttackLab", version="0.4.0", lifespan=lifespan)
     register_error_handlers(app)
+    # Public: the health check and login. Everything else needs a logged-in user
+    # (any role to read; write endpoints ask for more, see each router).
     app.include_router(health_router, prefix=API_PREFIX)
-    app.include_router(labs_router, prefix=API_PREFIX)
-    app.include_router(scenarios_router, prefix=API_PREFIX)
-    app.include_router(observability_router, prefix=API_PREFIX)
-    app.include_router(incidents_router, prefix=API_PREFIX)
-    app.include_router(responses_router, prefix=API_PREFIX)
-    app.include_router(reports_router, prefix=API_PREFIX)
-    app.include_router(targets_router, prefix=API_PREFIX)
+    app.include_router(auth_router, prefix=API_PREFIX)
+    signed_in = [Depends(require_viewer)]
+    for router in (
+        labs_router, scenarios_router, observability_router, incidents_router,
+        responses_router, reports_router, targets_router,
+    ):
+        app.include_router(router, prefix=API_PREFIX, dependencies=signed_in)
     return app
 
 

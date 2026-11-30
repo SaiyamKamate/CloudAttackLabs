@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, RefreshCw, ShieldCheck, ShieldPlus, X } from 'lucide-react'
 import { api } from '../../api.js'
-import { usePlatform, useUI } from '../../lib/context.js'
+import { useAuth, usePlatform, useUI } from '../../lib/context.js'
 import { auditDetail, describeParameters, inPlainWords, responseStatusTone, responseVerification } from '../../lib/describe.js'
 import { fmt } from '../../lib/format.js'
 import { StatusBadge } from '../ui/Badges.jsx'
@@ -18,6 +18,9 @@ const CLOSED = ['rejected', 'failed', 'reverted']
 export default function ResponsePanel({ incidentId, onChange, closed = false }) {
   const { confirm, notify } = useUI()
   const { refreshAttention } = usePlatform()
+  const { can } = useAuth()
+  const mayRequest = can('operator')
+  const mayDecide = can('approver')
   const [response, setResponse] = useState(null) // the incident's latest response, if any
   const [audit, setAudit] = useState([])
   const [error, setError] = useState(null)
@@ -100,7 +103,7 @@ export default function ResponsePanel({ incidentId, onChange, closed = false }) 
         <h2><ShieldCheck size={14} className="muted" />Response action</h2>
         <div className="row">
           {canRequest && (
-            <button className="btn btn-sm" disabled={Boolean(busy)} onClick={request}><ShieldPlus size={13} /> Request response</button>
+            <button className="btn btn-sm" disabled={Boolean(busy) || !mayRequest} title={mayRequest ? undefined : 'Needs the operator role'} onClick={request}><ShieldPlus size={13} /> Request response</button>
           )}
           <button className="btn btn-sm btn-ghost" disabled={Boolean(busy)} onClick={load} aria-label="Refresh response"><RefreshCw size={13} /></button>
         </div>
@@ -129,8 +132,8 @@ export default function ResponsePanel({ incidentId, onChange, closed = false }) 
 
             {response.status === 'pending_approval' && (
               <div className="row" style={{ padding: '6px 0' }}>
-                <button className="btn btn-primary" disabled={Boolean(busy)} onClick={approve}><Check size={14} /> Approve</button>
-                <button className="btn btn-danger" disabled={Boolean(busy)} onClick={reject}><X size={14} /> Reject</button>
+                <button className="btn btn-primary" disabled={Boolean(busy) || !mayDecide} title={mayDecide ? undefined : 'Needs the approver role'} onClick={approve}><Check size={14} /> Approve</button>
+                <button className="btn btn-danger" disabled={Boolean(busy) || !mayDecide} title={mayDecide ? undefined : 'Needs the approver role'} onClick={reject}><X size={14} /> Reject</button>
               </div>
             )}
             {busy && (
