@@ -133,7 +133,7 @@ def _title(scenario: ScenarioDefinition, context: AlertContext) -> str:
 
 # --- closing ------------------------------------------------------------------
 # A response still waiting for a decision, or being executed, keeps the incident open.
-UNDECIDED = ("pending_approval", "approved")
+UNDECIDED = ("pending_approval", "approved", "executed")
 
 
 def close_incident(session: Session, incident: Incident, *, actor: str) -> Incident:

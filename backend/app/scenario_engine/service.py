@@ -32,7 +32,7 @@ from ..detection.engine import DetectionEngine
 from ..errors import ApiError
 from ..lab_manager.adapter import LabAdapter, LabAdapterError
 from ..models import Event, Lab, LabStatus, RunStatus, ScenarioRun
-from ..response_manager.revert import mark_reverted
+from ..response_manager.revert import baseline_checker, mark_reverted
 from ..schemas.scenario import ScenarioDefinition
 from ..lab_manager.target import TargetClient, TargetError
 from ..lab_manager.target_guard import TargetGuard
@@ -672,15 +672,16 @@ class ScenarioService:
         # Either step turns the target's rate limit off, so an applied rate limit is now reverted;
         # a recreated test container undoes stop_container.
         reverted = []
+        checker = baseline_checker(target, self.adapter, tuple(self.settings.container_targets.values()))
         if "disable_rate_limit" in done or "reset_target_state" in done:
             reverted += mark_reverted(
                 session, lab_id=run.lab_id, trigger=f"cleanup:{trigger}", actor=self.actor,
-                actions=("temporary_rate_limit",),
+                actions=("temporary_rate_limit",), checker=checker,
             )
         if "recreate_test_container" in done:
             reverted += mark_reverted(
                 session, lab_id=run.lab_id, trigger=f"cleanup:{trigger}", actor=self.actor,
-                actions=("stop_container",),
+                actions=("stop_container",), checker=checker,
             )
         audit.record(
             session,

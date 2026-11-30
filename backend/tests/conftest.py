@@ -173,6 +173,11 @@ class FakeTarget:
         allowed = self.roles.get(username) == "user" or self.restriction_broken
         return AccessResult(login_status=200, status_code=200 if allowed else 403)
 
+    def get_rate_limit(self) -> dict:
+        if self.fail_rate_limit:
+            raise TargetError("GET /lab/rate-limit returned HTTP 403")
+        return dict(self.rate_limit)
+
     def set_rate_limit(self, enabled: bool, max_attempts=None, window_seconds=None):
         self.rate_limit_calls.append(
             {"enabled": enabled, "max_attempts": max_attempts, "window_seconds": window_seconds}

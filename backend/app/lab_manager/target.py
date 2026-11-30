@@ -50,6 +50,7 @@ class TargetClient(Protocol):
     def set_rate_limit(
         self, enabled: bool, max_attempts: Optional[int] = None, window_seconds: Optional[int] = None
     ) -> Optional[dict[str, Any]]: ...
+    def get_rate_limit(self) -> dict[str, Any]: ...
 
 
 class HttpTargetClient:
@@ -142,6 +143,28 @@ class HttpTargetClient:
         except (httpx.HTTPError, ValueError, AttributeError) as exc:
             return AccessResult(error=f"{type(exc).__name__}: {exc}")
         return AccessResult(login_status=200, status_code=response.status_code)
+
+    def get_rate_limit(self) -> dict[str, Any]:
+        """GET /lab/rate-limit: the rate limit as the target keeps it (read-only).
+
+        Used by the response engine to capture the state before a change and to
+        verify a rollback.
+        """
+        try:
+            response = self._get(
+                f"{self.base_url}/lab/rate-limit", headers={"X-Lab-Token": self._token}, timeout=self._timeout
+            )
+        except httpx.HTTPError as exc:
+            raise TargetError(f"GET /lab/rate-limit failed: {type(exc).__name__}: {exc}") from exc
+        if response.status_code != 200:
+            raise TargetError(f"GET /lab/rate-limit returned HTTP {response.status_code}")
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise TargetError("GET /lab/rate-limit did not return JSON") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("enabled"), bool):
+            raise TargetError("GET /lab/rate-limit returned an unexpected body")
+        return {key: data.get(key) for key in ("enabled", "max_attempts", "window_seconds")}
 
     def set_rate_limit(
         self, enabled: bool, max_attempts: Optional[int] = None, window_seconds: Optional[int] = None

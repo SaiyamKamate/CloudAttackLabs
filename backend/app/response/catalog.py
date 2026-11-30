@@ -1,0 +1,103 @@
+"""The action catalog: every response action CloudAttackLab can carry out, in code.
+
+Each entry says which adapter carries it out, the target capability it needs,
+whether it is disruptive and reversible, how its parameters are bounded, how it
+is verified, and what to tell a person before they approve it. Parameters only
+ever come from a scenario's `response` section or a policy rule, checked here;
+never from a request body.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from ..response_manager.verification import EXTRA_ATTEMPTS  # verification sends max_attempts + 2 logins
+from ..schemas.scenario import MAX_ATTEMPTS
+from .errors import ResponseRefused
+
+
+@dataclass(frozen=True)
+class VerificationPolicy:
+    check: str
+    attempts: int = 1             # how many times to check before giving up
+    interval_seconds: float = 0   # wait between attempts
+
+
+@dataclass(frozen=True)
+class ActionSpec:
+    action: str
+    adapter: str
+    title: str
+    disruptive: bool       # can block legitimate users or stop a workload
+    reversible: bool       # the adapter can roll it back and verify the restored state
+    benefit: str
+    side_effects: str
+    verification: VerificationPolicy
+    validate_parameters: Callable[[dict[str, Any]], dict[str, Any]]
+
+    @property
+    def capability(self) -> str:
+        return f"response:{self.action}"
+
+
+def _rate_limit_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
+    max_attempts = parameters.get("max_attempts")
+    window_seconds = parameters.get("window_seconds")
+    highest = MAX_ATTEMPTS - EXTRA_ATTEMPTS
+    if not (type(max_attempts) is int and 1 <= max_attempts <= highest
+            and type(window_seconds) is int and 1 <= window_seconds <= 3600):
+        raise ResponseRefused(
+            409, "invalid_response_parameters",
+            f"temporary_rate_limit needs whole-number max_attempts (1-{highest}) and window_seconds (1-3600).",
+        )
+    unknown = sorted(set(parameters) - {"max_attempts", "window_seconds"})
+    if unknown:
+        raise ResponseRefused(409, "invalid_response_parameters",
+                              f"temporary_rate_limit does not take: {', '.join(unknown)}.")
+    return {"max_attempts": max_attempts, "window_seconds": window_seconds}
+
+
+def _no_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
+    # stop_container's container comes from the incident's evidence, never from parameters.
+    if parameters:
+        raise ResponseRefused(409, "invalid_response_parameters",
+                              "stop_container takes no parameters; the container comes from the incident's evidence.")
+    return {}
+
+
+CATALOG: dict[str, ActionSpec] = {
+    "temporary_rate_limit": ActionSpec(
+        action="temporary_rate_limit",
+        adapter="shopcloud_rate_limit",
+        title="Temporary login rate limit",
+        disruptive=True,
+        reversible=True,
+        benefit="Logins beyond the limit in the window are refused with 429, which slows password guessing.",
+        side_effects=(
+            "Every client of this ShopCloud is limited, including legitimate users: in the lab every request "
+            "arrives from the same gateway address. Verification sends max_attempts + 2 wrong logins for the "
+            "scenario's test account."
+        ),
+        verification=VerificationPolicy(check="login_returns_429"),
+        validate_parameters=_rate_limit_parameters,
+    ),
+    "stop_container": ActionSpec(
+        action="stop_container",
+        adapter="docker_test_container",
+        title="Stop the test container",
+        disruptive=True,
+        reversible=True,
+        benefit="The container named in the incident's evidence stops, so the suspicious process stops with it.",
+        side_effects="The lab's test container is unavailable until it is started again (rollback) or recreated "
+                     "(cleanup or lab reset).",
+        verification=VerificationPolicy(check="container_not_running", attempts=3, interval_seconds=1.0),
+        validate_parameters=_no_parameters,
+    ),
+}
+
+
+def get_spec(action: str) -> ActionSpec:
+    spec = CATALOG.get(action)
+    if spec is None:
+        raise ResponseRefused(409, "action_not_supported", f"Response action '{action}' is not implemented.")
+    return spec

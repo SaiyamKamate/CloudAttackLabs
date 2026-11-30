@@ -32,7 +32,13 @@ from .model import RiskModel, get_risk_model
 
 SYSTEM_ACTOR = "system"
 EXTERNAL = "external"  # labs.environment of a registered target's lab
-AUTOMATIC = {RiskTrigger.new_alert.value, RiskTrigger.response_verified.value, RiskTrigger.response_reverted.value}
+AUTOMATIC = {
+    RiskTrigger.new_alert.value,
+    RiskTrigger.response_verified.value,
+    RiskTrigger.response_reverted.value,
+    RiskTrigger.response_rolled_back.value,
+}
+UNDONE = (ResponseStatus.reverted.value, ResponseStatus.rolled_back.value)
 
 
 def _aware(value: Optional[datetime]) -> Optional[datetime]:
@@ -85,7 +91,10 @@ class RiskEngine:
             if response.verified_at is not None and (response.verification_result or {}).get("passed") is True
         ]
         applied = next((r.action for r in worked if r.status == ResponseStatus.verified.value), None)
-        reverted = next((r for r in reversed(worked) if r.status == ResponseStatus.reverted.value), None)
+        # Only a verified response still in effect lowers the score; one undone by cleanup, a lab
+        # reset or a verified rollback is named with 0 points. Failed, inconclusive or a rollback
+        # that could not be confirmed never lower it (they are not `verified`).
+        reverted = next((r for r in reversed(worked) if r.status in UNDONE), None)
         return Snapshot(
             severities=tuple(alert.severity for alert in alerts),
             event_counts=tuple(alert.event_count for alert in alerts),
@@ -174,7 +183,16 @@ class RiskEngine:
 
 
 def reverted_by(session: Session, response: ResponseAction) -> str:
-    """What reverted a response, from its response.reverted audit row (e.g. "cleanup:manual", "lab.reset")."""
+    """What reverted a response, from its response.reverted audit row (e.g. "cleanup:manual", "lab.reset"),
+    or "rollback by <user>" for an explicit, verified rollback."""
+    if response.status == ResponseStatus.rolled_back.value:
+        row = session.scalars(
+            select(AuditLog)
+            .where(AuditLog.object_type == "response_action", AuditLog.object_id == str(response.id),
+                   AuditLog.action == "response.rolled_back")
+            .order_by(AuditLog.id.desc())
+        ).first()
+        return f"rollback by {row.actor}" if row is not None else "rollback"
     row = session.scalars(
         select(AuditLog)
         .where(
