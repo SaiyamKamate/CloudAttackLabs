@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run CloudAttackLab's tests.
 #
-#   scripts/test.sh               backend and ShopCloud unit tests, frontend lint and build
+#   scripts/test.sh               backend, script and ShopCloud unit tests, frontend lint and build
 #   scripts/test.sh --postgres    also apply the migrations to a throwaway PostgreSQL container
+#                                 (removed afterwards with its anonymous volume)
 #   scripts/test.sh --integration also run the tests that start the real Docker lab (recreates it)
 #
 # Python: $PYTHON if set, else .venv/bin/python, else python3. Never touches the platform database.
@@ -14,7 +15,7 @@ for arg in "$@"; do
   case "$arg" in
     --postgres) POSTGRES=1 ;;
     --integration) INTEGRATION=1 ;;
-    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "Unknown option: $arg" ;;
   esac
 done
@@ -27,7 +28,9 @@ FAILED=()
 
 PG_CONTAINER="cloudattacklab-migration-test"
 PG_PORT="${TEST_POSTGRES_PORT:-55432}"
-cleanup_pg() { docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true; }
+# Removes the container AND its anonymous data volume (the postgres image declares
+# one); a plain `docker rm -f` left a new anonymous volume behind on every run.
+cleanup_pg() { remove_container_with_volumes "$PG_CONTAINER" || true; }
 
 step "Backend unit and API tests"
 MARKS="not integration"
@@ -47,6 +50,9 @@ if [ "$POSTGRES" = 1 ]; then
   info "throwaway PostgreSQL on 127.0.0.1:$PG_PORT (removed afterwards)"
 fi
 if "$PY" -m pytest -q -p no:cacheprovider -m "$MARKS" backend/tests; then ok "backend"; else FAILED+=(backend); fi
+
+step "Script tests (scripts/lib.sh, no Docker needed)"
+if "$PY" -m pytest -q -p no:cacheprovider scripts/tests; then ok "scripts"; else FAILED+=(scripts); fi
 
 step "ShopCloud tests"
 if (cd shopcloud && "$PY" -m pytest -q -p no:cacheprovider); then ok "shopcloud"; else FAILED+=(shopcloud); fi

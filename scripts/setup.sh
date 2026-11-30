@@ -11,12 +11,13 @@
 #      .env yet. An existing .env is never changed.
 #   3. Builds the images (Docker's cache makes later runs fast) and starts the platform.
 #   4. Waits until the backend, database and dashboard answer.
-#   5. Creates a lab named "default" if there is none, and starts it.
+#   5. Creates a bundled lab named "default" if there is none (a registered
+#      target's lab does not count), and starts it.
 # It never deletes containers, volumes or data.
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
 
 WITH_MONITORING=false
 WITH_LAB=true
@@ -128,7 +129,7 @@ fi
 if $WITH_LAB; then
   step "Lab"
   api_login || die "Could not log in to the backend."  # once, here: $(...) below runs in subshells
-  lab="$(latest_lab)" || die "Could not list labs from the backend."
+  lab="$(bundled_lab)" || die "Could not list labs from the backend."
   if [ -z "$lab" ]; then
     created="$(api_post /labs '{"name": "default", "target": "shopcloud"}')" || die "Could not create a lab: $created"
     lab="$(printf '%s' "$created" | lab_lines one)"

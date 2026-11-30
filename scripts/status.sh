@@ -56,9 +56,12 @@ fi
 step "Lab"
 if $platform_ok || curl -fsS --max-time 3 "$API/health" >/dev/null 2>&1; then
   api_login || true
-  lab="$(latest_lab || true)"
-  if [ -z "$lab" ]; then
-    info "No lab yet. Create one with scripts/setup.sh or on the dashboard's Lab page."
+  labs="$(api_get /labs || true)"
+  lab="$(printf '%s' "${labs:-[]}" | pick_bundled_lab 2>/dev/null || true)"
+  if [ -z "$labs" ]; then
+    warn "Could not list labs from the backend."
+  elif [ -z "$lab" ]; then
+    info "No bundled lab yet. Create one with scripts/setup.sh or on the dashboard's Lab page."
   else
     IFS=$'\t' read -r lab_id lab_name _ <<<"$lab"
     # Reading one lab makes the backend compare its stored status with Docker.
@@ -76,6 +79,7 @@ source = (lab.get("telemetry") or {}).get("source", "?")
 print("    Telemetry source: %s    Falco: %s" % (source, "on" if falco.get("enabled") else "off"))
 ' || warn "Could not read lab '$lab_name' from the backend."
   fi
+  [ -z "$labs" ] || print_target_labs "$labs"
 else
   info "Unknown: the backend is not answering."
 fi

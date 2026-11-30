@@ -202,27 +202,117 @@ api_post() {
   [ "${code:0:1}" = 2 ]
 }
 
-# Reads JSON on stdin and prints labs as "id<TAB>name<TAB>status" lines.
-#   lab_lines          one line per lab in a list
-#   lab_lines one      the single lab object on stdin
-#   lab_lines active   only labs that are running, degraded or starting
+# Two kinds of lab come back from GET /labs:
+#   - bundled labs (environment "docker"): ShopCloud and the test container from
+#     lab/docker-compose.lab.yml, which the backend starts, stops and resets;
+#   - a registered target's lab (environment "external", named "<target> (external)"):
+#     it only holds that target's runs. Its application runs on its own, so it has
+#     no Start or Stop, and the scripts never treat it as "the lab".
+#
+# Reads JSON on stdin and prints labs as "id<TAB>name<TAB>status" lines, in the
+# API's order (oldest first). Filters can be combined:
+#   lab_lines                one line per lab in a list
+#   lab_lines one            the single lab object on stdin
+#   lab_lines active         only labs that are running, degraded or starting
+#   lab_lines bundled        only bundled labs
+#   lab_lines external       only registered targets' labs
+#   lab_lines active bundled both
 lab_lines() {
   python3 -c '
 import json, sys
 data = json.load(sys.stdin)
-mode = sys.argv[1] if len(sys.argv) > 1 else "all"
-for lab in ([data] if mode == "one" else data):
-    if mode == "active" and lab["status"] not in ("running", "degraded", "starting"):
+filters = set(sys.argv[1:])
+for lab in ([data] if "one" in filters else data):
+    external = lab.get("environment", "docker") == "external"
+    if "active" in filters and lab["status"] not in ("running", "degraded", "starting"):
+        continue
+    if ("bundled" in filters and external) or ("external" in filters and not external):
         continue
     print("\t".join([str(lab["id"]), lab["name"], lab["status"]]))
 ' "$@"
 }
 
-# The newest lab, as "id<TAB>name<TAB>status", or nothing when there is none.
-latest_lab() {
+# Reads JSON on stdin; prints THE bundled lab as "id<TAB>name<TAB>status", or nothing.
+# That is the active bundled lab (the backend allows one at a time), otherwise the
+# newest bundled lab. Registered targets' labs are never chosen, however new.
+pick_bundled_lab() {
+  python3 -c '
+import json, sys
+labs = [l for l in json.load(sys.stdin) if l.get("environment", "docker") != "external"]
+active = [l for l in labs if l["status"] in ("running", "degraded", "starting")]
+chosen = (active or labs or [None])[-1]
+if chosen:
+    print("\t".join([str(chosen["id"]), chosen["name"], chosen["status"]]))
+'
+}
+
+# The bundled lab from the backend (see pick_bundled_lab), or nothing when there is none.
+bundled_lab() {
   local labs
   labs="$(api_get /labs)" || return 1
-  printf '%s' "$labs" | lab_lines | tail -n 1
+  printf '%s' "$labs" | pick_bundled_lab
+}
+
+# Kept for anything that still calls it: it is the bundled lab now, never a target's lab.
+latest_lab() { bundled_lab; }
+
+# Stops every active bundled lab through the backend and prints what it did.
+# Registered targets' labs are listed but never stopped: their applications run on
+# their own. Returns 0 when all went through, 1 when the backend refused to stop a
+# bundled lab, 2 when the labs could not be read.
+stop_bundled_labs() {
+  local labs id name rc=0 targets
+  labs="$(api_get /labs)" || return 2
+  while IFS=$'\t' read -r id name _; do
+    [ -n "$id" ] || continue
+    if api_post "/labs/$id/stop" "" 120 >/dev/null; then
+      ok "Lab '$name' stopped through the backend"
+    else
+      warn "The backend could not stop lab '$name'; its containers are stopped directly."
+      rc=1
+    fi
+  done < <(printf '%s' "$labs" | lab_lines active bundled)
+  targets="$(printf '%s' "$labs" | lab_lines external | cut -f2 | paste -sd ',' - | sed 's/,/, /g')"
+  [ -z "$targets" ] || info "Not stopped (registered targets run outside CloudAttackLab): $targets"
+  return "$rc"
+}
+
+# Names of running containers of the platform's and the lab's Compose projects,
+# by their project label (not by name, so another project whose name merely starts
+# the same way is never counted).
+running_project_containers() {
+  local project
+  for project in "$PROJECT" "$LAB_PROJECT"; do
+    [ -n "$project" ] || continue
+    docker ps --filter "label=com.docker.compose.project=$project" --format '{{.Names}}'
+  done
+}
+
+# Removes one container together with its anonymous volumes (`docker rm -f -v`), for
+# throwaway containers such as scripts/test.sh's PostgreSQL. Named volumes are never
+# removed by `rm -v`, and nothing else is touched. Returns 1, with a warning, if one
+# of the container's anonymous volumes is still there afterwards.
+remove_container_with_volumes() {
+  local name="$1" vols v left="" _
+  docker container inspect "$name" >/dev/null 2>&1 || return 0
+  vols="$(docker container inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "$name" 2>/dev/null)" || vols=""
+  docker rm -f -v "$name" >/dev/null 2>&1 || true
+  for v in $vols; do
+    [[ "$v" =~ ^[0-9a-f]{64}$ ]] || continue  # anonymous volumes only
+    for _ in 1 2 3 4 5 6 7 8 9 10; do  # a --rm container may still be removing itself
+      docker volume inspect "$v" >/dev/null 2>&1 || continue 2
+      sleep 1
+    done
+    left="$left $v"
+  done
+  [ -z "$left" ] || { warn "Anonymous volume(s) of $name were not removed:$left"; return 1; }
+}
+
+# Prints the registered targets' labs as "    Registered target lab 'name': status" lines.
+print_target_labs() {
+  printf '%s' "$1" | lab_lines external | while IFS=$'\t' read -r _ name status; do
+    info "Registered target lab '$name': $status (runs outside CloudAttackLab; see Target Management)"
+  done
 }
 
 # Starts a lab through the backend (it builds ShopCloud on first use; can take minutes).
