@@ -80,15 +80,6 @@ export async function loadIncidentDetails() {
 
 // Every response action, with the incident it belongs to. There is no
 // GET /responses, so they come from the incident details. Newest first.
-export async function loadResponses() {
-  const incidents = await loadIncidentDetails()
-  const rows = []
-  for (const incident of incidents) {
-    for (const response of incident.responses) rows.push({ ...response, incident })
-  }
-  return rows.sort((a, b) => time(b.requested_at) - time(a.requested_at))
-}
-
 // Responses still waiting for a decision, from the audit log: requested and
 // neither approved nor rejected. Each is confirmed with GET /responses/{id}.
 export async function loadPendingApprovals() {

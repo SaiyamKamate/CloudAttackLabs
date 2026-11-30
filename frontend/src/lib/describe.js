@@ -40,9 +40,34 @@ export function blockedSentence(result) {
   return `${result.received.blocked_429} of ${result.sent.attempts} follow-up logins were blocked with 429`
 }
 
+// Statuses added by the response engine (Phase 3), the same for every action.
+function engineWords(response) {
+  const rollback = response.rollback_result
+  switch (response.status) {
+    case 'proposed':
+      return 'Proposed in a draft plan. Nothing is previewed, decided or changed yet.'
+    case 'inconclusive':
+      return 'Executed, but verification could not tell whether it worked. It does not lower the risk score; verify it again.'
+    case 'rolled_back':
+      return `Rolled back: the state from before the action was restored and verified${rollback?.reason ? ` (reason: ${rollback.reason})` : ''}.`
+    case 'rollback_failed':
+      return `A rollback was attempted but the restored state was not confirmed${rollback?.error ? `: ${rollback.error}` : ''}. The change may still be in effect.`
+    case 'cancelled':
+      return 'Cancelled before it ran. Nothing was changed.'
+    case 'expired':
+      return 'Expired: it was not approved in time. Nothing was changed.'
+    case 'skipped':
+      return 'Skipped: an earlier action of its plan did not succeed. Nothing was changed.'
+    default:
+      return null
+  }
+}
+
 // The status and verification result as one plain sentence.
 export function inPlainWords(response) {
   const result = response.verification_result
+  const shared = engineWords(response)
+  if (shared) return shared
   if (response.action === 'stop_container') return stopContainerWords(response, result)
   switch (response.status) {
     case 'pending_approval':
@@ -62,7 +87,7 @@ export function inPlainWords(response) {
       return `Failed while trying to ${result?.stage === 'execute' ? 'apply the rate limit' : 'verify it'}: ${result?.error ?? 'unknown error'}`
     case 'reverted':
       return (
-        'Reverted: the rate limit is off again.' +
+        'Reverted: the rate limit is off again.' + baselineWords(response) +
         (result?.received ? ` Before that it was verified: ${blockedSentence(result)}.` : '')
       )
     default:
@@ -88,7 +113,7 @@ function stopContainerWords(response, result) {
       return `Failed while trying to ${result?.stage === 'execute' ? 'stop the container' : 'verify it'}: ${result?.error ?? 'unknown error'}`
     case 'reverted':
       return (
-        'Reverted: cleanup recreated the test container.' +
+        'Reverted: cleanup recreated the test container.' + baselineWords(response) +
         (result?.received ? ` Before that it was verified: ${blockedSentence(result)}.` : '')
       )
     default:
@@ -96,9 +121,19 @@ function stopContainerWords(response, result) {
   }
 }
 
+// What the baseline check after cleanup or a reset found (Phase 3), as a short clause.
+function baselineWords(response) {
+  const outcome = response.rollback_result?.check?.outcome
+  if (outcome === 'passed') return ' The baseline was checked and confirmed.'
+  if (outcome === 'failed') return ' The baseline check did NOT confirm it.'
+  if (outcome === 'inconclusive') return ' The baseline could not be checked.'
+  return ''
+}
+
 // Verification outcome of a response, as recorded by the backend.
 export function responseVerification(response) {
   const result = response.verification_result
+  if (response.status === 'inconclusive') return { label: 'inconclusive', tone: 'warn' }
   if (!result || result.passed === undefined) return { label: 'not verified', tone: 'neutral' }
   return result.passed ? { label: 'passed', tone: 'ok' } : { label: 'failed', tone: 'crit' }
 }
@@ -109,8 +144,25 @@ export function auditDetail(row) {
     case 'response.requested':
       return `from scenario ${detail.scenario_id}`
     case 'response.approved':
+      return detail.decision === 'overridden'
+        ? `approved by ${detail.decided_by} as an override of separation of duties${detail.reason ? `: ${detail.reason}` : ''}`
+        : `decided by ${detail.decided_by}${detail.reason ? `: ${detail.reason}` : ''}`
     case 'response.rejected':
-      return `decided by ${detail.decided_by}`
+      return `decided by ${detail.decided_by}${detail.reason ? `: ${detail.reason}` : ''}`
+    case 'response.approval_recorded':
+      return `${detail.decided_by} approved (${detail.approvals} of ${detail.required})`
+    case 'response.verification_inconclusive':
+      return detail.reason ?? detail.error ?? 'the check could not tell'
+    case 'response.rollback_requested':
+      return `reason: ${detail.reason}`
+    case 'response.rolled_back':
+      return 'restored state verified'
+    case 'response.rollback_failed':
+      return detail.error ?? `restored state not confirmed (${detail.outcome ?? 'failed'})`
+    case 'response.cancelled':
+    case 'response.skipped':
+    case 'response.approval_expired':
+      return detail.reason ?? detail.because_status ?? ''
     case 'response.executed':
       return detail.container ? `${detail.request} ${detail.container} (${detail.container_id})` : `${detail.request} ${JSON.stringify(detail.sent)}`
     case 'response.verified':
@@ -182,10 +234,27 @@ export function runStatusTone(status) {
 
 export function responseStatusTone(status) {
   switch (status) {
-    case 'verified': return 'ok'
-    case 'pending_approval': return 'warn'
+    case 'verified':
+    case 'rolled_back': return 'ok'
+    case 'pending_approval':
+    case 'inconclusive': return 'warn'
     case 'approved':
-    case 'executed': return 'info'
+    case 'executed':
+    case 'proposed': return 'info'
+    case 'failed':
+    case 'rollback_failed': return 'crit'
+    default: return 'neutral'
+  }
+}
+
+// A plan's status (derived by the backend from its actions) as a badge tone.
+export function planStatusTone(status) {
+  switch (status) {
+    case 'completed': return 'ok'
+    case 'pending_approval':
+    case 'partially_completed': return 'warn'
+    case 'in_progress':
+    case 'draft': return 'info'
     case 'failed': return 'crit'
     default: return 'neutral'
   }

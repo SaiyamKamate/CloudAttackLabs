@@ -215,6 +215,17 @@ class ResponseEngine:
             raise ResponseRefused(422, "duplicate_actions", "A plan can contain each action once.")
         with _decision_lock:
             self._refuse_open_plan(incident)
+            # A recommendation is a snapshot: re-check that its action is not already waiting or in effect.
+            for rec in recs:
+                current = self.session.scalars(
+                    select(ResponseAction).where(
+                        ResponseAction.incident_id == incident.id, ResponseAction.action == rec.action,
+                        ResponseAction.status.in_(OPEN + APPLIED_RESPONSE_STATUSES))
+                ).first()
+                if current is not None:
+                    raise ResponseRefused(409, "already_in_effect",
+                                          f"{rec.action} is already {current.status} for this incident (response "
+                                          f"{current.id}); ask for new recommendations.")
             plan = self._new_plan(incident)
             previous: Optional[ResponseAction] = None
             for sequence, rec in enumerate(recs, start=1):

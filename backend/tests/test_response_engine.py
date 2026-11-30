@@ -414,6 +414,15 @@ def test_an_action_already_in_effect_is_not_recommended_again(client, seeded):
     assert rec["blocked_reason"].startswith("already in effect")
 
 
+def test_a_stale_recommendation_cannot_start_a_second_plan_for_an_action_in_effect(client, seeded):
+    rec = client.post(f"{API}/incidents/{seeded['incident_id']}/recommendations").json()[0]
+    assert rec["blocked_reason"] is None
+    body = request_response(client, seeded).json()  # the same action, by another path
+    approve(client, body["id"])
+    stale = client.post(f"{API}/incidents/{seeded['incident_id']}/plans", json={"recommendation_ids": [rec["id"]]})
+    assert stale.status_code == 409 and stale.json()["error"] == "already_in_effect"
+
+
 def test_a_plan_from_recommendations_runs_after_submit_and_approval(client, seeded, target):
     rec = client.post(f"{API}/incidents/{seeded['incident_id']}/recommendations").json()[0]
     plan = client.post(f"{API}/incidents/{seeded['incident_id']}/plans", json={"recommendation_ids": [rec["id"]]}).json()

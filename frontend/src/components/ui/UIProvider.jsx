@@ -4,6 +4,8 @@ import ConfirmationDialog from './ConfirmationDialog.jsx'
 import ToastStack from './ToastNotification.jsx'
 
 // Provides notify() for toasts and confirm() for promise-based confirmation dialogs.
+// confirm(options) resolves to true / false; with options.input it resolves to the
+// text typed (a reason, possibly empty) or null when cancelled.
 export default function UIProvider({ children }) {
   const [toasts, setToasts] = useState([])
   const [dialog, setDialog] = useState(null)
@@ -22,7 +24,7 @@ export default function UIProvider({ children }) {
   }), [])
 
   const close = (answer) => {
-    dialog?.resolve(answer)
+    dialog?.resolve(dialog?.input ? (answer === false ? null : answer) : answer !== false)
     setDialog(null)
   }
 
@@ -37,7 +39,8 @@ export default function UIProvider({ children }) {
           title={dialog.title}
           confirmLabel={dialog.confirmLabel}
           danger={dialog.danger}
-          onConfirm={() => close(true)}
+          input={dialog.input ?? null}
+          onConfirm={(answer) => close(answer)}
           onCancel={() => close(false)}
         >
           {dialog.message}

@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Clock, RefreshCw, Search, ShieldCheck, ShieldX, XCircle, CheckCircle2, Zap, Undo2 } from 'lucide-react'
+import { AlertTriangle, Ban, Clock, RefreshCw, Search, ShieldCheck, ShieldX, XCircle, CheckCircle2, Zap, Undo2 } from 'lucide-react'
 import { usePlatform } from '../lib/context.js'
 import { useApi } from '../lib/hooks.js'
-import { countBy, loadResponses } from '../lib/data.js'
+import { api } from '../api.js'
+import { countBy } from '../lib/data.js'
 import { responseStatusTone, responseTarget, responseVerification } from '../lib/describe.js'
 import { fmt, shortId } from '../lib/format.js'
 import { href } from '../lib/router.js'
@@ -14,26 +15,35 @@ import Drawer from '../components/ui/Drawer.jsx'
 import ResponsePanel from '../components/domain/ResponsePanel.jsx'
 import RiskBreakdown from '../components/domain/RiskBreakdown.jsx'
 
+// The first six (after All) are also the metric cards.
 const GROUPS = [
   { key: 'all', label: 'All', statuses: null },
   { key: 'pending', label: 'Pending approval', statuses: ['pending_approval'], icon: Clock },
-  { key: 'approved', label: 'Approved', statuses: ['approved'], icon: ShieldCheck },
-  { key: 'executed', label: 'Executed', statuses: ['executed'], icon: Zap },
+  { key: 'attention', label: 'Needs attention', statuses: ['inconclusive', 'rollback_failed'], icon: AlertTriangle },
   { key: 'verified', label: 'Verified', statuses: ['verified'], icon: CheckCircle2 },
   { key: 'failed', label: 'Failed', statuses: ['failed'], icon: XCircle },
+  { key: 'undone', label: 'Reverted / rolled back', statuses: ['reverted', 'rolled_back'], icon: Undo2 },
   { key: 'rejected', label: 'Rejected', statuses: ['rejected'], icon: ShieldX },
-  { key: 'reverted', label: 'Reverted', statuses: ['reverted'], icon: Undo2 },
+  { key: 'running', label: 'In progress', statuses: ['proposed', 'approved', 'executed'], icon: Zap },
+  { key: 'not_run', label: 'Cancelled / expired / skipped', statuses: ['cancelled', 'expired', 'skipped'], icon: Ban },
 ]
 
 function approvalText(r) {
   if (r.status === 'pending_approval') return 'awaiting decision'
   if (r.status === 'rejected') return `rejected by ${r.decided_by ?? '—'}`
+  if ((r.approvals ?? []).some((a) => a.decision === 'overridden')) return `override by ${r.decided_by}`
   return r.decided_by ? `approved by ${r.decided_by}` : '—'
 }
 
-// Every response action across incidents. There is no GET /responses; the
-// list comes from each incident's detail (see lib/data.js). Decisions are made
-// in the shared ResponsePanel, which confirms before calling the backend.
+// Every response action across incidents, from GET /responses (one request) joined
+// with the incident list. Decisions are made in the shared ResponsePanel, which
+// shows the preview and confirms before calling the backend.
+async function loadResponses() {
+  const [list, incidents] = await Promise.all([api.listResponses({ limit: 1000 }), api.listIncidents()])
+  const byId = Object.fromEntries(incidents.map((i) => [i.id, i]))
+  return list.map((r) => ({ ...r, incident: byId[r.incident_id] ?? { id: r.incident_id, title: 'unknown incident' } }))
+}
+
 export default function ResponseCenterPage() {
   const { refreshAttention } = usePlatform()
   const responses = useApi(() => loadResponses(), [])
@@ -75,7 +85,7 @@ export default function ResponseCenterPage() {
               label={g.label}
               icon={g.icon}
               value={responses.data ? value : '…'}
-              accent={g.key === 'pending' && value ? 'high' : g.key === 'failed' && value ? 'critical' : undefined}
+              accent={(g.key === 'pending' || g.key === 'attention') && value ? 'high' : g.key === 'failed' && value ? 'critical' : undefined}
               onClick={() => setGroup(g.key)}
             />
           )
@@ -119,7 +129,7 @@ export default function ResponseCenterPage() {
               { key: 'approval', header: 'Approval', render: (r) => <span className="small">{approvalText(r)}</span> },
               { key: 'executed', header: 'Executed', render: (r) => <span className="nowrap small">{r.executed_at ? fmt(r.executed_at) : '—'}</span>, sortValue: (r) => r.executed_at },
               { key: 'verification', header: 'Verification', render: (r) => { const v = responseVerification(r); return <StatusBadge tone={v.tone}>{v.label}</StatusBadge> } },
-              { key: 'status', header: 'Status', render: (r) => <StatusBadge tone={responseStatusTone(r.status)}>{r.status}</StatusBadge>, sortValue: (r) => r.status },
+              { key: 'status', header: 'Status', render: (r) => <StatusBadge tone={responseStatusTone(r.status)}>{r.status.replace('_', ' ')}</StatusBadge>, sortValue: (r) => r.status },
             ]}
           />
         )}
@@ -136,11 +146,6 @@ export default function ResponseCenterPage() {
             <Panel title="Incident risk">
               <RiskBreakdown score={selected.incident.risk_score} explanation={selected.incident.risk_explanation} level={selected.incident.risk_level} />
             </Panel>
-            {selected.incident.responses.length > 1 && (
-              <div className="small muted">
-                This incident has {selected.incident.responses.length} responses; the panel shows the latest one, as the incident page does.
-              </div>
-            )}
           </div>
         </Drawer>
       )}
