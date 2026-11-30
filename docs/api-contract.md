@@ -1,11 +1,11 @@
 # CloudAttackLab backend API (v1)
 
-The React dashboard talks to the backend only through these endpoints, all through `frontend/src/api.js`. This page was checked against the running backend's OpenAPI description (`GET /openapi.json`) and the code on 17 November 2026: it lists every route the backend has, and nothing else.
+The React dashboard talks to the backend only through these endpoints, all through `frontend/src/api.js`. This page was checked against the backend's OpenAPI description (`GET /openapi.json`) and the code on 30 November 2026: it lists every route the backend has, and nothing else.
 
 - Base URL: `http://127.0.0.1:8000/api/v1`. The dashboard calls the same paths on its own origin (`http://127.0.0.1:5173/api/v1/...`) and nginx forwards them.
 - Bodies are JSON. Times are UTC, ISO 8601.
 - IDs are UUIDs, except `scenario_id` and `rule_id`, which are names like `authentication_abuse`.
-- There is no authentication. Every request is accepted from anyone who can reach `127.0.0.1:8000`, and every audit row has actor `anonymous`. A dashboard login (`POST /auth/login`) was planned but is **not built**; that path does not exist (404).
+- Every endpoint except `GET /health` and `POST /auth/login` needs a login (see [Authentication](#authentication)): an HttpOnly session cookie, and for every request that changes something (any method but `GET`) the session's CSRF token in the `X-CSRF-Token` header. Without a session the answer is 401 `not_authenticated`; with too low a role, 403 `forbidden`. Every audit row names the logged-in user.
 - The OpenAPI description itself is served at `http://127.0.0.1:8000/openapi.json`. (FastAPI's interactive pages `/docs` and `/redoc` are also served by default; they are not part of this contract.)
 
 ## Errors
@@ -18,6 +18,8 @@ Every error has this body:
 
 | Status | When | `error` codes |
 |---|---|---|
+| 401 | No session, or it expired or was revoked (`not_authenticated`); wrong username or password (`invalid_credentials`) | |
+| 403 | The user's role is too low (`forbidden`), or the CSRF token is missing or wrong (`csrf_failed`) | |
 | 404 | The id does not exist | `lab_not_found`, `scenario_not_found`, `run_not_found`, `event_not_found`, `alert_not_found`, `incident_not_found`, `response_not_found`; `not_found` for an unknown path |
 | 405 | Wrong method on a known path | `method_not_allowed` |
 | 409 | The request is valid but the state does not allow it | see each endpoint |
@@ -31,6 +33,21 @@ Every error has this body:
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | `GET` | `/health` | | `200 {"status": "ok", "database": "ok"}`, or 503 `database_unavailable` |
+
+## Authentication
+
+Roles, each including the ones before it: `viewer` (read everything), `operator` (labs, runs, cleanup, request responses, close incidents, target health checks, revoke authorizations), `approver` (approve or reject responses), `admin` (register, verify and authorize targets; users).
+
+| Method | Path | Body | Returns | Errors |
+|---|---|---|---|---|
+| `POST` | `/auth/login` | `{"username", "password"}` | `200 {user, csrf_token, expires_at}`; sets the `cal_session` (HttpOnly, SameSite=Strict) and `cal_csrf` cookies | 401 `invalid_credentials` (the same for an unknown user), 429 `account_locked` after `LOGIN_MAX_FAILURES` failures in a row |
+| `POST` | `/auth/logout` | | `204`; the session is revoked | |
+| `GET` | `/auth/me` | | `200` User | |
+| `GET` | `/users` | | `200` list of User (admin) | |
+| `POST` | `/users` | `{"username", "password", "role"}`; password 10–256 characters | `201` User (admin) | 409 `username_taken`, 422 `weak_password`, `invalid_role` |
+| `PATCH` | `/users/{user_id}` | any of `{"role", "is_active", "password"}` | `200` User (admin). The user's sessions end | 409 `last_admin` |
+
+**User:** `id`, `username`, `role`, `is_active`, `created_at`, `last_login_at`. Never a password or hash.
 
 ## Labs
 
@@ -111,6 +128,26 @@ Run statuses: `pending`, `running`, `completed`, `incomplete`, `failed`, `cleane
 
 Response statuses: `pending_approval`, `approved`, `rejected`, `executed`, `verified`, `failed`, `reverted`. Actions: `temporary_rate_limit` and `stop_container`. (`isolate_container` is accepted in a scenario file but gives `action_not_supported`.)
 
+## Targets
+
+Applications registered by URL that run outside CloudAttackLab, each through a connector (`app/connectors/`). Reading needs any role; registering, verifying and authorizing need `admin`; a health check and revoking need `operator`.
+
+| Method | Path | Body | Returns | Errors |
+|---|---|---|---|---|
+| `GET` | `/targets/connectors` | | `200 {connection_methods, connectors}`: every connection method (with `available` and, if not, `planned_phase`) and each connector's form: `config_fields`, `secret_fields`, `runs_scenarios`, `response_actions`, `telemetry_sources` | |
+| `GET` | `/targets` | | `200` list of Target | |
+| `POST` | `/targets` | `{"name", "kind", "base_url", "config": {...}, "secrets": {...}, "criticality"}`. `kind` is `shopcloud` or `http`. For `shopcloud`, `integration_key` and `control_token` may also be top-level fields | `201` TargetDetail. Nothing is sent to the target | 422 `unsupported_kind`, `url_refused`, `invalid_config`, `invalid_secrets`, `invalid_criticality`; 409 `target_name_taken` |
+| `GET` | `/targets/{id}` | | `200` TargetDetail | `target_not_found` |
+| `POST` | `/targets/{id}/verify` | | `200` TargetDetail: the connector's connection check (ShopCloud: `/health` and the signed handshake; HTTP: one GET of the health path) | 502 `handshake_failed` |
+| `POST` | `/targets/{id}/verify-telemetry` | | `200` TargetDetail | 409 `not_verified`, `telemetry_not_supported`; 502 `telemetry_check_failed` |
+| `POST` | `/targets/{id}/health` | | `200` TargetDetail with `health_status` | |
+| `POST` | `/targets/{id}/authorizations` | `{"scenario_ids", "duration_minutes", "max_runs", "acknowledgement": true}`. Recorded under the logged-in user (`authorized_by` in the body is ignored) | `201` Authorization | 409 `not_verified`, `scenarios_not_supported`, `authorization_active`; 422 `scenario_not_allowed`, `capability_missing`, `acknowledgement_required`, `invalid_duration` |
+| `POST` | `/targets/{id}/authorizations/{authorization_id}/revoke` | | `200` Authorization | 409 `authorization_not_active` |
+
+**Target:** `id`, `name`, `kind`, `connection_method`, `base_url`, `resolved_ip`, `port`, `status` (`registered`, `verified`, `disabled`), `instance_id`, `app_version`, `capabilities` (features the target reported), `verified_at`, `telemetry_verified_at`, `criticality`, `health_status`, `last_health_at`, `last_health_error`, `lab_id`, `created_at`, `active_authorization`. Never a secret.
+
+**TargetDetail** adds `config`, `authorizations`, `telemetry_sources` and `capability_checks`: a list of `{capability, status, reason}` where `capability` is `connection`, `telemetry`, `scenario:<id>` or `response:<action>` and `status` is `supported`, `unverified` or `unsupported`. A run (`POST /labs/{id}/runs`) or response approval against a target is refused with 409 `capability_missing` unless the matching capability is `supported`.
+
 ## Reports and audit
 
 | Method | Path | Query | Returns |
@@ -118,8 +155,8 @@ Response statuses: `pending_approval`, `approved`, `rejected`, `executed`, `veri
 | `GET` | `/runs/{run_id}/report` | | `200` the run report (JSON): `report_version`, `generated_at`, `lab`, `scenario`, `run`, `script_summary`, `telemetry` (expected and collected), `detection` (`rule`, `threshold`, `window_seconds` of an attack scenario's rule, null for an observation run, and `rules`: every rule the run was checked against, with `threshold`, `window_seconds` and `taken_from`), `alerts` (with `threshold_crossed_at` and `detection_latency_seconds`, the time from the threshold-crossing event to the alert), `incidents`, `responses`, `post_run_verification`, `cleanup` |
 | `GET` | `/audit` | `object_type`, `object_id`, `action`, `limit` (1–1000, default 100) | `200` list of `{id, timestamp, actor, action, object_type, object_id, detail}`, **newest first** |
 
-Audit actions: `lab.start`, `lab.stop`, `lab.reset`, `lab.status_corrected`, `run.start`, `run.finish`, `run.failure`, `cleanup`, `response.requested`, `response.approved`, `response.rejected`, `response.executed`, `response.verified`, `response.failed`, `response.reverted`, `incident.closed`.
+Audit actions: `auth.login`, `auth.login_failed`, `auth.logout`, `user.created`, `user.updated`, `target.registered`, `target.register_refused`, `target.verified`, `target.verify_failed`, `target.telemetry_verified`, `target.telemetry_verify_failed`, `target.health_changed`, `target.authorized`, `target.authorization_revoked`, `lab.start`, `lab.stop`, `lab.reset`, `lab.status_corrected`, `run.start`, `run.finish`, `run.failure`, `cleanup`, `response.requested`, `response.approved`, `response.rejected`, `response.executed`, `response.verified`, `response.failed`, `response.reverted`, `incident.closed`.
 
 ## History
 
-The endpoints were added in this order (build steps from the README's history): health and labs in step 3; scenarios and runs in step 4; events and alerts in step 5; responses and audit in step 7; incidents and the run report in step 9; `POST /incidents/{id}/close`, the `incomplete` run status, `degraded` labs, `active_run` and `target_url` in the fixes for the [November 2026 audit](audit-2026-11.md).
+The endpoints were added in this order (build steps from the README's history): health and labs in step 3; scenarios and runs in step 4; events and alerts in step 5; responses and audit in step 7; incidents and the run report in step 9; `POST /incidents/{id}/close`, the `incomplete` run status, `degraded` labs, `active_run` and `target_url` in the fixes for the [November 2026 audit](audit-2026-11.md); `/targets` in the presentation integration (PR #20); `/auth`, `/users`, `/targets/connectors`, `/targets/{id}/health` and `capability_checks` in Phase 1 (version 0.4).

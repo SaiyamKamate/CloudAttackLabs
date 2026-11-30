@@ -9,15 +9,14 @@ These are outside version 1.0, as planned in the project guide (section 2, "Vers
 | Not built | Status in the project guide |
 |---|---|
 | Kubernetes | Deferred. `LabAdapter` (`backend/app/lab_manager/adapter.py`) is the interface a Kubernetes adapter would implement |
-| AWS, Azure, GCP | Deferred to later releases |
+| AWS, Azure, GCP | Deferred to later releases (AWS is Phase 5 of the [roadmap](architecture/PHASE0_AUDIT_AND_ROADMAP.md)). Listed as unavailable connection methods in Target Management |
 | Machine learning | Out of scope. Detection is rule-based and the risk score is a fixed formula |
 | Prometheus | Optional, "add if time permits". Not added |
-| Dashboard login and users | Not built (see [No dashboard login](#no-dashboard-login)). A `users` table exists but nothing uses it |
 | `isolate_container` response | Accepted in a scenario file, but requesting it gives 409 `action_not_supported` |
 | PDF export and sharing of reports | Not built. Reports are JSON, shown on a page and downloadable |
 | AI-assisted incident analysis | Not built; planned for version 2. Incidents are explained by the fixed risk-score lines and the evidence timeline only. Nothing in the code calls a language model or any AI service |
 | Attack-chain visualization | Not built; planned for version 2. Each incident has a chronological evidence timeline (run, events, alerts, responses, audit entries), but no graph linking the steps of an attack |
-| Other target applications | Only ShopCloud (and the test container) can be targeted. Adding one needs code (see [adding a scenario](adding-a-scenario.md#what-needs-code)) |
+| Other target applications | Scenarios run only against ShopCloud (bundled or registered) and the test container. Any HTTP/HTTPS application can be registered, but with a plain HTTP connection CloudAttackLab can only check that it answers: no telemetry, scenarios or responses (see [Plain HTTP targets](#plain-http-targets-only-get-a-health-check)) |
 
 ## Only tested on Windows 11 with WSL 2
 
@@ -34,6 +33,8 @@ What limits it: one run per lab at a time; cleanup of other runs and lab reset a
 ## Telemetry is collected only during runs
 
 The other side of the same design: outside a run, nothing is collected, stored or checked by the rules. CloudAttackLab is a lab for running scenarios, not a monitoring system for the shop.
+
+Each registered target now has a `telemetry_sources` record (kind, last verified, last error), with an `enabled` flag and a `cursor` kept for continuous collection. Nothing reads them yet: continuous collection comes with continuous detection in Phase 4, because collecting outside a run would otherwise take events away from the run that caused them.
 
 To see what the rules make of normal traffic, run the `benign_baseline` scenario while the traffic is sent: it is an observation run, which sends nothing, collects for 600 s like any run and then checks every rule. In the evaluation, 10 minutes of benign traffic with near-misses (9 failed logins in 60 s, 4 denials) stored 329 events and raised 1 alert, a false positive from `suspicious_container_process` for an ordinary `date` in the test container (see [thresholds](#thresholds-and-benign-traffic-are-the-projects-own) and the [evaluation](evaluation-results.md#false-positives)).
 
@@ -59,9 +60,23 @@ The `stop_container` response, and the container scenario's exec, accept a conta
 
 The container scenario runs exactly one fixed command (`sh -c "id; : cloudattacklab-scenario-marker"`). This is a safety choice: no command is taken from a file or a request. A different container behaviour needs a new fixed action in the backend.
 
-## No dashboard login
+## Login is local and single-factor
 
-The dashboard and the API have no login (`POST /auth/login` in the project's original API plan is not built). Anyone who can reach `127.0.0.1:5173` or `127.0.0.1:8000` on this machine can start runs and approve responses, and every audit row has actor `anonymous`. Every port is bound to `127.0.0.1`, so that means "anyone with a session on this machine". Approval is therefore a deliberate second step, not a check of who approves.
+Since version 0.4 the dashboard and API need a login, with four roles (viewer, operator, approver, admin) and every audit row names the user. Its limits:
+
+- Passwords only: no second factor, no single sign-on, no password-reset e-mail. An admin resets a password on the Settings page, or anyone with shell access to the backend container runs `python -m app.auth.cli reset-password <name>`.
+- Anyone who can run commands in the backend container (or read `.env`) can create an admin. That is the same person who already controls Docker on this machine.
+- The cookie is not `Secure` by default, because the dashboard is served over plain HTTP on 127.0.0.1. Set `SESSION_COOKIE_SECURE=true` only behind HTTPS.
+- Approval checks the approver's role, not that the approver is a different person from the requester (a two-person rule is planned with the response engine, Phase 3).
+- Existing users from before 0.4 (there were none in practice) become `viewer`.
+
+## Secrets are only as safe as the key
+
+Target secrets are encrypted in the database, but the key lives on the same machine: `CAL_SECRET_KEY` in `.env`, or the key file in the `secrets` Docker volume. Someone with both the database and the key can read them. Back the volume up together with `pgdata`; if the key is lost, register those targets again. There is no key rotation command yet.
+
+## Plain HTTP targets only get a health check
+
+A target registered with the HTTP/HTTPS connection method is reachable, nothing more: CloudAttackLab cannot read its logs, so nothing is detected; it cannot confirm or control an experiment on it, so no scenario may be authorized; and it has no response actions. The capability list on the target says this for each one. The Docker, log-based, AWS and Kubernetes connection methods are listed as not available yet.
 
 ## Default credentials are for local use only
 
@@ -91,7 +106,7 @@ A run is carried out by a thread inside the backend process. If the backend stop
 
 ## Scenario files: what is not checked
 
-- The `requires` list (capabilities such as `login_endpoint`) is descriptive. It is validated against a fixed list of names but not compared with what the target offers.
+- The `requires` list (capabilities such as `login_endpoint`) is compared with what a **registered** target reported in its handshake: a scenario whose requirements are not all offered cannot be authorized or run against it. For the bundled lab it is still descriptive (the bundled ShopCloud is known to offer everything).
 - A cleanup step with an unknown name is accepted when the file is loaded, logged as a warning and skipped when cleanup runs. Only the three known steps do anything.
 - A scenario whose detection rule is missing still runs; it just raises no alert, and the backend logs a warning.
 

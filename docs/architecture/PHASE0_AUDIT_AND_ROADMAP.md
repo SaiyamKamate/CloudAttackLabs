@@ -4,7 +4,7 @@
 |---|---|
 | Audited | `main` at `26f5f69` (merge of PR #20, presentation integration), 30 November 2026 |
 | Method | Read the backend, ShopCloud, rules, scenarios, migrations, Compose files, frontend and docs. Ran the unit test suites and the frontend lint and build. No application code, migration or configuration was changed; this file is the only file written. |
-| Status | **Proposal. Nothing below is implemented until the plan is approved.** |
+| Status | Plan approved on 30 November 2026. Phase 1 done on branch `phase-1-core-architecture`: see [Phase 1 status](#phase-1-status). |
 
 Markers: ✅ exists and verified in code · ⚠️ risk or constraint found · 🆕 proposed
 
@@ -351,6 +351,23 @@ Estimates for one developer working with an assistant, assuming the current pace
 | 9 | 3–4 days | — |
 
 Critical path: **1 → 2 → 3 → 4 → 5**. The connector interface, auth and continuous ingestion in Phase 1 are the foundation everything else stands on; doing AWS before them would mean building it twice.
+
+## Phase 1 status
+
+Done (30 November 2026), with tests:
+
+- Login, sessions, CSRF, lockout, four roles on every endpoint, user management, audit actor = logged-in user (`app/auth/`, `test_auth.py`).
+- Encrypted target secrets with a key outside the database; migration of existing plain-text secrets (`app/secret_store.py`, `test_secret_store.py`).
+- `TargetConnector` interface with the ShopCloud integration moved onto it unchanged, and a new plain HTTP connector; capability evaluation from verified facts, enforced on authorization, run start and response approval; target health checks; planned connection methods listed as unavailable (`app/connectors/`, `test_connectors.py`).
+- Event schema 1.1 (optional provider-neutral fields), filled from ShopCloud records where present.
+- `telemetry_sources` and `target_capabilities` tables; migration 0004, tested on PostgreSQL for upgrade, data move, parity with the models and downgrade (`test_migrations_postgres.py`, `scripts/test.sh --postgres`).
+- Dashboard login page, user menu, role-aware actions, connector-driven registration form, capability list, users on the Settings page.
+
+Changed from the plan, and why:
+
+- **The continuous ingestion scheduler moved to Phase 4.** Collecting outside runs before detection is continuous would store a run's events first as unattributed rows, and the run's own collection would then skip them as duplicates, breaking that run's detection. The `telemetry_sources` table (with `enabled` and `cursor`) is in place for it.
+- **The bundled lab stays on the Lab Manager path.** Only registered targets go through connectors. Moving the bundled lab (Docker Compose start/stop/reset) behind the same interface is part of the Docker connector, listed as not available yet.
+- **Not done in Phase 1:** splitting `scenario_engine/service.py` (D8) and CI configuration (D9). `scripts/test.sh` runs every suite locally.
 
 ## 14. Decisions needed before Phase 1
 

@@ -117,7 +117,7 @@ If you keep the code on the Windows drive (for example `D:\Projects\...`), reach
 
 ## 4. Create `.env`
 
-**With the script.** `scripts/setup.sh` creates `.env` from `.env.example` when there is none, and fills `POSTGRES_PASSWORD`, `LAB_CONTROL_TOKEN` and `GF_SECURITY_ADMIN_PASSWORD` with random values. An existing `.env` is never changed; the script only lists the settings it does not set (they then use their defaults). If a database volume already exists, it leaves `POSTGRES_PASSWORD` at the published default, because the database keeps the password it was created with. Then it carries on with §5 to §7: it builds and starts the platform, waits until the backend, database and dashboard answer, and creates and starts a lab named `default` (skip that with `--no-lab`). It stops at the first failure, says which step failed and what to try; running it again is always safe.
+**With the script.** `scripts/setup.sh` creates `.env` from `.env.example` when there is none, and fills `POSTGRES_PASSWORD`, `LAB_CONTROL_TOKEN`, `GF_SECURITY_ADMIN_PASSWORD` and the dashboard login `CAL_ADMIN_PASSWORD` with random values. An existing `.env` is never changed, except that a dashboard login (`CAL_ADMIN_USERNAME=admin` and a random `CAL_ADMIN_PASSWORD`) is appended when it has none; the script only lists the settings it does not set (they then use their defaults). If a database volume already exists, it leaves `POSTGRES_PASSWORD` at the published default, because the database keeps the password it was created with. Then it carries on with §5 to §7: it builds and starts the platform, waits until the backend, database and dashboard answer, and creates and starts a lab named `default` (skip that with `--no-lab`). It stops at the first failure, says which step failed and what to try; running it again is always safe.
 
 **By hand.** All settings live in one file, `.env`, which git ignores. Create it from the example, **without overwriting one you already have**:
 
@@ -134,6 +134,8 @@ Then open `.env` and change at least these values:
 | `POSTGRES_PASSWORD` | Change it **before the first start**: the database keeps the password it was created with. To change it later you must delete the database volume (see [uninstall](#uninstall-completely)) |
 | `LAB_CONTROL_TOKEN` | The shared secret between the backend and ShopCloud's `/lab/*` endpoints |
 | `GF_SECURITY_ADMIN_PASSWORD` | Grafana's admin password. Required: the monitoring stack refuses to start without it |
+| `CAL_ADMIN_USERNAME`, `CAL_ADMIN_PASSWORD` | The first dashboard admin, created at the first backend start when there are no users. Required: without it nobody can log in (and `scripts/*.sh` log in with it too). At least 10 characters |
+| `CAL_SECRET_KEY` | Optional. Leave empty and the backend creates a key once in the `secrets` Docker volume; it encrypts target secrets in the database. Back that volume up with the database |
 
 The defaults (`change-me-locally`, `change-me-lab-token`, `lab-dev-token`) are published in this repository. They are acceptable only because every port is bound to `127.0.0.1`. While a default is in use, the backend logs a warning at startup (see step 6).
 
@@ -195,6 +197,8 @@ These warnings are expected on a lab machine; they go away once you set your own
 ## 7. Open the dashboard
 
 Open <http://127.0.0.1:5173> in a browser on the same machine. On Windows the normal Windows browser works: WSL 2 forwards `127.0.0.1` ports to Windows (checked: the health endpoint and the dashboard both answered from Windows).
+
+Log in as `CAL_ADMIN_USERNAME` with the password `CAL_ADMIN_PASSWORD` from `.env`. Add other users, each with a role, on the **Settings** page; see the [security model](security-model.md#roles). If the backend log says "there are no dashboard users", set both values in `.env` and run `docker compose up -d backend`, or create one by hand: `docker compose exec backend python -m app.auth.cli create-user <name> --role admin`.
 
 On a new installation the Lab page says "No lab yet." Click **Create lab**, then **Start**. The first start builds the ShopCloud image, so it takes longer than the later ones (about 9 seconds each on the test machine once the images are built). When it is ready the Lab page shows:
 

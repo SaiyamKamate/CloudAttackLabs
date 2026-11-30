@@ -50,7 +50,7 @@ Create `scenarios/<id>.yaml`. The file name (without `.yaml`) must equal its `id
 | `version` | no | `X.Y.Z`, default `1.0.0`; recorded with every run | `1.0.0` |
 | `target` | yes | must be a configured lab target: `shopcloud`, or `test_container` for a container scenario | `shopcloud` |
 | `type` | yes | `application`, `container` or `observation`. A `container` scenario must target `test_container`; the others must not. An `observation` scenario runs no script and only watches (see [Observation scenarios](#observation-scenarios)) | `application` |
-| `requires` | no | list of `login_endpoint`, `protected_resource`, `rate_limit_control`, `container_target`, `falco`. Descriptive: shown in the definition, not checked | `[login_endpoint, rate_limit_control]` |
+| `requires` | no | list of `login_endpoint`, `protected_resource`, `rate_limit_control`, `container_target`, `falco`. Checked against what a registered target reported in its handshake (a scenario whose requirements it does not all offer cannot be authorized or run there); descriptive for the bundled lab | `[login_endpoint, rate_limit_control]` |
 | `prerequisites` | yes, at least one | list of `{check, detail}`. See [Pre-flight checks](#pre-flight-checks) | `- check: http_health` |
 | `execution.script` | yes, except `observation` | a file name only (`^[a-z][a-z0-9_]*\.py$`), inside `scenarios/scripts/` | `authentication_abuse.py` |
 | `execution.timeout_seconds` | no | 1–600, default 60. The run fails if the script takes longer | `60` |

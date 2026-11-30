@@ -486,8 +486,11 @@ Safety controls in version 1.0:
 - Every scenario has cleanup.
 - Every action is recorded in the audit log.
 - Every port is bound to `127.0.0.1`.
+- The dashboard and API need a login with a role (viewer, operator, approver, admin); every audit row names the user, and changes need a CSRF token (version 0.4).
+- Target secrets are encrypted in the database with a key kept outside it.
+- A registered target can only be used for what was verified on it: a plain HTTP connection gives a health check and nothing else.
 
-The default credentials in `.env.example` are for a local lab only; `scripts/setup.sh` replaces them with random ones in a new `.env`. The dashboard has no login. [safety.md](docs/safety.md) shows where each rule is enforced in the code.
+The default credentials in `.env.example` are for a local lab only; `scripts/setup.sh` replaces them with random ones in a new `.env`, including the first admin's password (`CAL_ADMIN_PASSWORD`). [safety.md](docs/safety.md) shows where each rule is enforced in the code, and the [security model](docs/security-model.md) covers login, roles, secrets and connectors.
 
 ## Known limitations and future scope
 
@@ -501,12 +504,12 @@ Limitations of version 1.0 include:
 - Every source IP seen by ShopCloud is the Docker gateway address, so all local clients share one IP.
 - Detection thresholds were chosen for these scenarios, and the scenarios were written to cross them; the benign traffic used in the evaluation is a script, not recorded user behaviour.
 - Nothing restarts by itself after a reboot or WSL shutdown; start the project again with `scripts/start.sh`.
-- No dashboard login or user accounts.
+- The login is local, password-only, with no second factor (see [known limitations](docs/known-limitations.md#login-is-local-and-single-factor)).
 - Reports are JSON only; there is no PDF or CSV export.
 - A run interrupted by a backend restart stays active until it is marked as failed in the database (see [known limitations](docs/known-limitations.md#a-run-interrupted-by-a-backend-restart-stays-active)).
 
 **Planned for version 2 (not implemented):** AI-assisted incident analysis, and an attack-chain visualization (version 1.0 has a chronological timeline per incident, not a graph of the attack's steps). Neither exists in the code today.
 
-**Deferred or out of scope:** Kubernetes and cloud (AWS, Azure, GCP) adapters, machine learning, a dashboard login, Prometheus, the `isolate_container` response, and PDF export of reports.
+**Deferred or out of scope:** Kubernetes and cloud (AWS, Azure, GCP) adapters (planned: see the [roadmap](docs/architecture/PHASE0_AUDIT_AND_ROADMAP.md)), machine learning, Prometheus, the `isolate_container` response, and PDF export of reports.
 
 See [known limitations](docs/known-limitations.md) for each item and why.
