@@ -56,7 +56,7 @@ Implemented in version 1.0:
 | Telemetry | ShopCloud's own logs (read from Docker, or from Loki), Docker events and, optionally, Falco alerts, all normalized into one event schema |
 | Detection | YAML rules with thresholds and time windows, evaluated over the events of each scenario run |
 | Correlation and investigation | Alerts grouped into incidents, each with an evidence timeline from the first event to the response |
-| Risk assessment | A fixed, explained risk score per incident; every factor is shown |
+| Risk assessment | An explained risk score and level per incident from a versioned model, with every factor shown and a history of every reassessment ([risk model](docs/risk-model.md)) |
 | Response | `temporary_rate_limit` and `stop_container`, each needing your approval, then verified, then reverted by cleanup |
 | Dashboard and reports | Pages for overview, labs, scenarios, runs, events, alerts, incidents, responses and reports; JSON run reports |
 | Safety | Fixed commands, bounded parameters, lab-only targets, approval before any change, an audit log of every action; all ports bound to `127.0.0.1` |

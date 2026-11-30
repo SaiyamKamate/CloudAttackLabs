@@ -45,7 +45,7 @@ The sidebar on the left lists the pages, in four groups:
 | Response | **Response Center** | Every response action by status; approve or reject from here too |
 | | **Reports & Analytics** | Outcomes per scenario, the run history, and each run's report |
 
-At the bottom of the sidebar are **Settings** (your account, the **Users** panel for admins, platform information and dashboard preferences), the backend connection status, and your user name and role. The top bar shows:
+At the bottom of the sidebar are **Settings** (your account, the **Users** panel for admins, the **Risk model** with its version and weights, platform information and dashboard preferences), the backend connection status, and your user name and role. The top bar shows:
 
 - **Lab**: the active lab. The dashboard works on one lab at a time; click it to switch if you have more than one. If none is selected, the dashboard picks a running lab, or the first lab.
 - **API**: whether the backend answers.
@@ -135,10 +135,10 @@ Click the newest *Repeated Failed Login Attempts* incident. The investigation pa
 - At the top, a summary strip: **Execution** (the scenario and its times), **Telemetry** (20 events), **Detection** (1 alert), **Risk** and **Response**.
 - **Attack timeline**: one list, in time order, of the scenario starting, every event behind the alert (the middle ones are folded; click "Show 18 more telemetry events" to unfold them), the alert firing, the incident opening, the scenario finishing, and later every response step and the cleanup. Each line links to its evidence (**open run**, **open event**, **open alert**) and to the API record.
 - The other tabs: **Linked alerts**, **Supporting events** and **Context**.
-- **Risk assessment**: the score with every factor written out.
+- **Risk assessment**: the score and its level (low, medium, high or critical) with every factor written out, then its **History**: a trend line and one row per assessment (when, why, by whom, the score and its change). Hover a row for that assessment's full explanation. **Reassess** (operator) assesses it again now and adds a row.
 - **Response action**: request, approve or reject a response (next step).
 
-The risk score is a simple sum: 40 points for a medium-severity alert, 2 points for each event over the threshold (here 10, so 20 points, the maximum), 5 points for each extra correlated alert, minus 20 while a verified response is still applied. Before any response: 40 + 20 + 0 = 60. It is a rule of thumb for comparing incidents in this lab, not a prediction of loss.
+The risk score is a simple sum: 40 points for a medium-severity alert, 2 points for each event over the threshold (here 10, so 20 points, the maximum), 5 points for each extra correlated alert, the asset's criticality (0 for the bundled lab), minus 20 while a verified response is still applied. Before any response: 40 + 20 + 0 + 0 = 60, level **high**. It is a rule of thumb for comparing incidents in this lab, not a prediction of loss. The weights are in a versioned model file; see the [risk model](risk-model.md).
 
 ## 6. Request, approve and verify a response
 
@@ -248,7 +248,7 @@ Open **Target Management** (under Operations) and click **Register target**. Cho
 |---|---|
 | Name | For example `shopcloud-demo`. Lower-case letters, digits and dashes. `shopcloud` is reserved for the bundled lab |
 | Application URL | `http://127.0.0.1:8090` |
-| Asset criticality | `low`, `medium` (default), `high` or `critical`. It is stored now, but nothing uses it until the risk engine is built in a later phase |
+| Asset criticality | `low`, `medium` (default), `high` or `critical`. The risk engine adds it to the score of this target's incidents: −5, 0, +10 or +20 ([risk model](risk-model.md)) |
 | Integration key | `INTEGRATION_KEY` from `shopcloud/.env` |
 | Lab control token | `LAB_CONTROL_TOKEN` from `shopcloud/.env` |
 

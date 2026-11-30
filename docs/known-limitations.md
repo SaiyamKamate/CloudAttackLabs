@@ -10,7 +10,7 @@ These are outside version 1.0, as planned in the project guide (section 2, "Vers
 |---|---|
 | Kubernetes | Deferred. `LabAdapter` (`backend/app/lab_manager/adapter.py`) is the interface a Kubernetes adapter would implement |
 | AWS, Azure, GCP | Deferred to later releases (AWS is Phase 5 of the [roadmap](architecture/PHASE0_AUDIT_AND_ROADMAP.md)). Listed as unavailable connection methods in Target Management |
-| Machine learning | Out of scope. Detection is rule-based and the risk score is a fixed formula |
+| Machine learning | Out of scope. Detection is rule-based and the risk score is an explained sum of factors from a versioned model file |
 | Prometheus | Optional, "add if time permits". Not added |
 | `isolate_container` response | Accepted in a scenario file, but requesting it gives 409 `action_not_supported` |
 | PDF export and sharing of reports | Not built. Reports are JSON, shown on a page and downloadable |
@@ -116,5 +116,5 @@ A run is carried out by a thread inside the backend process. If the backend stop
 - **Lab stop during a run** is not blocked (only cleanup and reset are). The run then fails or ends `incomplete`, and says why.
 - **Lab status** is compared with Docker when a lab is read (`GET /labs/{id}`, the Lab page), not continuously. `GET /labs` shows the stored status.
 - **Single backend process.** "One run per lab" and "one lab operation at a time" use in-process locks plus database checks; running several backend processes against one database is not supported.
-- **The risk score** is a fixed, explained formula for comparing incidents inside this lab. It does not predict financial loss and is not a general measure of risk.
+- **The risk score** is an explained sum of factors from a versioned model file ([risk model](risk-model.md)), for comparing incidents inside this lab. It does not predict financial loss and is not a general measure of risk. It has no confidence, attack-stage or business-impact factor yet (they need Phase 3 and 4 data). Its "ongoing activity" factor stays 0 while telemetry is collected only during runs. The model file is built into the backend image and read at start-up: after changing it, rebuild the backend (`docker compose up -d --build backend`) and reassess open incidents.
 - **The event source `platform`** and the event types `scenario_started`, `scenario_finished` and `response_executed` are defined in the event schema but never stored as events; the timeline builds those entries from the run and the audit log.
