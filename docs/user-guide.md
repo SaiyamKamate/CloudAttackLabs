@@ -4,7 +4,29 @@ This guide walks through one full session on the CloudAttackLab dashboard: start
 
 Before you start, install and start the platform with the [installation guide](install.md). The dashboard is at <http://127.0.0.1:5173>.
 
+> **Outdated screenshots.** Every screenshot in this guide was taken before version 0.4 added the login. They do not show the sign-in page, the user name and role at the bottom of the sidebar, the user menu in the top bar, the **Users** panel on Settings, or the new Target Management form (connection method, asset criticality, capability list, **Check health**). Everything else on those pages looks as shown. The text of this guide describes version 0.4.
+
 **About the screenshots.** They were taken on 19 November 2026 from the running dashboard on the test machine. That machine already had runs from earlier testing, so the lists are long and the lab is called `evaluation` rather than `default`. On a new installation the lists start empty. Event counts and risk scores should match what you see; the source IP (here `172.22.0.1`) depends on your Docker network. Falco was off, so the container scenario shows Docker evidence only.
+
+## Sign in
+
+The dashboard and the API need a login. Opening <http://127.0.0.1:5173> shows a sign-in page with **Username** and **Password**.
+
+- **The first admin** is created when the backend first starts with an empty user table, from `CAL_ADMIN_USERNAME` and `CAL_ADMIN_PASSWORD` in `.env`. `scripts/setup.sh` adds both to `.env`, with a random password, if they are missing. Run `grep CAL_ADMIN .env` to see them, and change the password after your first login.
+- **Other users** are added by an admin on **Settings** → **Users**, or with `docker compose exec backend python -m app.auth.cli create-user <name> --role <role>`.
+- **Sessions** last 12 hours (`SESSION_TTL_HOURS`) and end at **Log out** (the user menu in the top bar). They also end when an admin changes your role, password or active status.
+- **Five wrong passwords in a row** lock the account for 5 minutes.
+
+Each user has one role. Each role includes the ones above it in this table:
+
+| Role | May |
+|---|---|
+| `viewer` | See every page: labs, runs, events, alerts, incidents, responses, reports, targets and the audit trail |
+| `operator` | Create, start, stop and reset labs; run scenarios and cleanup; request a response; close an incident; check a target's health; revoke an experiment authorization |
+| `approver` | Approve or reject a response action |
+| `admin` | Register and verify targets, authorize experiments against them, and manage users |
+
+Buttons your role does not allow are disabled, with a tooltip naming the role they need. The backend enforces the same rules, so a request outside your role is refused with `403`. Every action is recorded in the audit trail under your user name. See the [security model](security-model.md) for the details.
 
 ## The dashboard at a glance
 
@@ -23,11 +45,12 @@ The sidebar on the left lists the pages, in four groups:
 | Response | **Response Center** | Every response action by status; approve or reject from here too |
 | | **Reports & Analytics** | Outcomes per scenario, the run history, and each run's report |
 
-At the bottom of the sidebar are **Settings** (platform information and dashboard preferences) and the backend connection status. The top bar shows:
+At the bottom of the sidebar are **Settings** (your account, the **Users** panel for admins, platform information and dashboard preferences), the backend connection status, and your user name and role. The top bar shows:
 
 - **Lab**: the active lab. The dashboard works on one lab at a time; click it to switch if you have more than one. If none is selected, the dashboard picks a running lab, or the first lab.
 - **API**: whether the backend answers.
 - **Notifications** (bell): a run in progress, responses awaiting approval and open incidents.
+- **User menu**: your user name and role, and **Log out**.
 
 **What refreshes by itself.** Backend health every 15 seconds, the active lab's status every 20 seconds, the notification counts every 30 seconds, and a run in progress until it finishes. Lists such as alerts and incidents load when you open the page; use **Refresh** to reload them.
 
@@ -132,7 +155,7 @@ The risk score is a simple sum: 40 points for a medium-severity alert, 2 points 
 
    ![An incident with a verified response](images/dashboard-incident-verified.jpg)
 
-**Audit trail** at the bottom of the panel shows each step, who did it (`anonymous`, because there is no login) and what was sent.
+**Audit trail** at the bottom of the panel shows each step, who did it (the logged-in user who clicked) and what was sent. Requesting a response needs the `operator` role, and approving or rejecting it needs the `approver` role.
 
 You can do the same from the alert's panel (step 4) or from **Response Center**, which lists every response by status (**Pending approval**, **Approved**, **Executed**, **Verified**, **Failed**, **Rejected**, **Reverted**). Click a row there to open its response panel.
 
@@ -207,28 +230,31 @@ On **Incidents**, use **Open** and **Closed** to see each group.
 
 Reset is disabled while a run is active, and takes a few seconds.
 
-**Stop** stops the lab's containers but keeps them and their logs. Nothing in the database is deleted by Stop, Reset or Cleanup: runs, alerts, incidents, reports and the audit log stay. Only `scripts/reset.sh` deletes the database (see the [README](../README.md#stopping-and-resetting)).
+**Stop** stops the lab's containers but keeps them and their logs. Nothing in the database is deleted by Stop, Reset or Cleanup: runs, alerts, incidents, reports and the audit log stay. Only `scripts/reset.sh` deletes the database, together with the secrets volume that holds the key for registered targets' secrets (see the [README](../README.md#stopping-and-resetting)).
 
 ## 13. Connect an independent ShopCloud (Target Management)
 
 Sections 1 to 12 use the **bundled** lab, which CloudAttackLab starts itself. This section connects a ShopCloud that runs **on its own**, with its own Compose project, URL (<http://127.0.0.1:8090>) and data. It keeps running when CloudAttackLab is stopped. CloudAttackLab never starts, stops or looks inside it; it only talks to it over HTTP.
 
-Registering a target, verifying it and authorizing an experiment are separate steps. Registration alone never allows attack traffic.
+Registering a target, verifying it and authorizing an experiment are separate steps. Registration alone never allows attack traffic. All three need the `admin` role. **Check health** and **Revoke** need `operator`.
 
 **Before you start**, start the standalone ShopCloud as described in [its README](../shopcloud/README.md#run-it-standalone), and keep its `shopcloud/.env` open: you need `INTEGRATION_KEY` and `LAB_CONTROL_TOKEN`.
 
 ### Register
 
-Open **Target Management** (under Operations) and click **Register target**. Fill in:
+Open **Target Management** (under Operations) and click **Register target**. Choose the connection method **Application integration (agent/SDK)**, then fill in:
 
 | Field | Value |
 |---|---|
 | Name | For example `shopcloud-demo`. Lower-case letters, digits and dashes. `shopcloud` is reserved for the bundled lab |
 | Application URL | `http://127.0.0.1:8090` |
+| Asset criticality | `low`, `medium` (default), `high` or `critical`. It is stored now, but nothing uses it until the risk engine is built in a later phase |
 | Integration key | `INTEGRATION_KEY` from `shopcloud/.env` |
-| Control token | `LAB_CONTROL_TOKEN` from `shopcloud/.env` |
+| Lab control token | `LAB_CONTROL_TOKEN` from `shopcloud/.env` |
 
-Click **Register**. The backend checks the URL against the lab address policy and **sends nothing** to it. The two secrets are stored and never shown again, in the dashboard, the API or the audit log.
+Click **Register**. The backend checks the URL against the lab address policy and **sends nothing** to it. The two secrets are encrypted before they are stored (see the [security model](security-model.md#secrets)). They are never shown again, in the dashboard, the API or the audit log.
+
+The other available connection method, **HTTP/HTTPS application or REST API**, registers an application that has no integration. It takes a health-check path, and its only action is **Check health**, a single unauthenticated GET. Without an integration, CloudAttackLab cannot read the application's logs or control it, so no scenario can be authorized against it and it has no responses. Its capability list says this for each one. The Docker, log-based, AWS and Kubernetes methods are listed but not available yet.
 
 Registration creates a lab called `<name> (external)`, which holds the target's runs, events, alerts and incidents. You can see it on **Labs & Environments**.
 
@@ -243,6 +269,8 @@ Each target is shown as a card with four steps:
 3. **Telemetry verified.** Click **Verify telemetry**. ShopCloud writes one test security event, and the backend reads it back through ShopCloud's signed event feed. This proves that the evidence path works before any attack traffic is sent.
 4. **Authorized for a controlled experiment**: see the next step.
 
+Each card also lists the target's **capabilities**: connection, telemetry, each scenario, and each response action. Each one is `supported`, `unverified` or `unsupported`, with the reason. These are worked out only from what was verified, and they decide what can be authorized.
+
 If verification fails, the step stays open and a message says why, for example "the target refused the integration key (HTTP 401)" or "the target has no integration API (HTTP 404); is INTEGRATION_KEY set on it?".
 
 ### Authorize an experiment
@@ -251,10 +279,11 @@ Click **Authorize** and choose:
 
 | Field | Choices |
 |---|---|
-| Scenarios | The application scenarios (`authentication_abuse`, `unauthorized_resource_access`) |
+| Scenarios | Only the application scenarios whose capability is `supported` on this target (with ShopCloud 1.2.0: `authentication_abuse`, `unauthorized_resource_access`) |
 | Valid for | 15, 30 or 60 minutes (60 is the maximum) |
 | Maximum runs | 1, 2, 3 or 5 |
-| Authorized by | Your name. There is no login, so this is recorded as you type it |
+
+The authorization is recorded under your user name as **Authorized by**. A name sent in the request is ignored. The backend checks each scenario's capability again when you authorize, so a scenario the target cannot run is refused with `capability_missing`.
 
 Tick the box confirming that the URL is a lab system you control, then click **Authorize experiment**. The button stays disabled until the box is ticked. The card shows **Authorized**, the runs used, and when the authorization expires.
 
@@ -268,7 +297,8 @@ Before every run, the backend:
 
 1. checks the stored URL against the address policy again;
 2. repeats the handshake (the same application must still hold the key);
-3. checks that an active authorization names this scenario and has a run left, and counts this run against it.
+3. checks that the target still offers every feature the scenario needs (its `scenario:` capability);
+4. checks that an active authorization names this scenario and has a run left, and counts this run against it.
 
 The script sends its 20 failed logins to `http://127.0.0.1:8090`. During the run, the backend collects ShopCloud's security events through the signed feed, not from Docker. Detection, alerts, incidents and reports then work exactly as in sections 3 to 7.
 
@@ -281,12 +311,13 @@ If a run is refused, the message says why:
 | `not_authorized` | No active authorization names this scenario: none, revoked, expired, or its runs are used up | Authorize again |
 | `handshake_failed` | The application at the URL did not prove the key. The target's lab is set to `error` | Check ShopCloud and its `.env`, then **Verify connection** |
 | `not_verified` | The telemetry has not been verified (for example after ShopCloud's instance changed) | **Verify telemetry** |
+| `capability_missing` | The handshake no longer reports a feature the scenario needs (for example an older ShopCloud without `protected_resource`) | Update the application, then **Verify connection** |
 | `target_url_refused` | The stored URL no longer passes the address policy | Register a URL the policy accepts |
 | `scenario_not_supported` | Container and observation scenarios cannot run against a registered target | Use the bundled lab for them |
 
 ### Respond, clean up and revoke
 
-A response to the incident (for example **temporary_rate_limit**) is sent to the registered ShopCloud with its own control token. Approving it needs an active authorization for the scenario, because it sends traffic too, but it does not use up a run. **Cleanup** is always allowed: it turns the rate limit off and resets ShopCloud's data through `/lab/reset`.
+A response to the incident (for example **temporary_rate_limit**) is sent to the registered ShopCloud with its own control token. Approving it needs the `approver` role, an active authorization for the scenario (because it sends traffic too) and the target's `response:temporary_rate_limit` capability. It does not use up a run. **Cleanup** is always allowed: it turns the rate limit off and resets ShopCloud's data through `/lab/reset`.
 
 **Revoke** stops any new run or response. A run in progress finishes.
 
@@ -296,9 +327,9 @@ On **Labs & Environments**, the target's lab shows "Registered target" and has n
 
 ### Limits of this version
 
-- Only ShopCloud can be registered, and only on approved local addresses. The address and port policy uses the backend's defaults (`TARGET_ALLOWED_CIDRS=127.0.0.0/8`, `TARGET_ALLOWED_PORTS=8090`, `TARGET_AUTHORIZATION_MAX_MINUTES=60`). These are not passed through `docker-compose.yml`, so setting them in `.env` has no effect unless you also add them to the backend's `environment`.
+- Only ShopCloud can be registered with an integration, and only on approved local addresses. A plain HTTP target gets a health check and nothing else. The address and port policy uses the backend's defaults (`TARGET_ALLOWED_CIDRS=127.0.0.0/8`, `TARGET_ALLOWED_PORTS=8090`, `TARGET_AUTHORIZATION_MAX_MINUTES=60`). These are not passed through `docker-compose.yml`, so setting them in `.env` has no effect unless you also add them to the backend's `environment`.
 - A registered target cannot be deleted or renamed from the dashboard yet. Registering the same name again is refused, so pick a new name.
-- The secrets are stored in plain text in PostgreSQL, with the same trust as `.env` on this machine.
+- The secrets are encrypted in PostgreSQL, but the key is on the same machine: the key file in the `cloudattacklab_secrets` Docker volume, or `CAL_SECRET_KEY` if you set one. If that volume is lost, the stored secrets cannot be decrypted, and the targets must be registered again. Back the volume up together with the database (see [known limitations](known-limitations.md#secrets-are-only-as-safe-as-the-key)).
 - CloudAttackLab collects telemetry by reading ShopCloud's feed (pull). ShopCloud does not push events to CloudAttackLab in this version.
 
 ## Reports & Analytics
@@ -309,7 +340,7 @@ On **Labs & Environments**, the target's lab shows "Registered target" and has n
 
 ## What the dashboard does not do
 
-- There is no login. Anyone who can open `127.0.0.1:5173` on this machine can run scenarios and approve responses. See [known limitations](known-limitations.md#no-dashboard-login).
+- The login is local, with a password only: no second factor, no single sign-on and no password-reset e-mail. Approving a response checks the approver's role, but not that the approver is a different person from the requester. See [known limitations](known-limitations.md#login-is-local-and-single-factor).
 - Most lists do not refresh by themselves; use **Refresh**. See "What refreshes by itself" above.
 - Reports are JSON only: no PDF, no CSV and no sharing. **Settings** lists these as not implemented.
 - Backend settings come from `.env` and cannot be changed in the dashboard.

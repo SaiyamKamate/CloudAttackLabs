@@ -72,6 +72,8 @@ Planned features that are **not** implemented are listed under [Known limitation
 
 All screenshots were taken from the running application (version 1.0 dashboard) during an `authentication_abuse` run.
 
+> **Outdated screenshots.** They were taken before version 0.4 of the backend added the login. They do not show the sign-in page, the user name and role in the sidebar, or the user menu in the top bar. The pages themselves are otherwise as shown.
+
 **Overview.** Environment health, counts of runs, alerts and incidents, and recent activity.
 
 ![Overview page](docs/images/dashboard-overview.jpg)
@@ -384,11 +386,12 @@ scripts/reset.sh
 
 | Deleted | Kept |
 |---|---|
-| The database volume (normally `cloudattacklab_pgdata`): every lab, run, event, alert, incident, response and audit record | Your `.env` |
+| The database volume (normally `cloudattacklab_pgdata`): every lab, run, event, alert, incident, response, user, target and audit record | Your `.env` |
+| The secrets volume (normally `cloudattacklab_secrets`): the key that encrypts registered targets' secrets. Without it, those secrets cannot be decrypted, even from a database backup | |
 | The lab's containers, including ShopCloud's own data | The code |
 | The monitoring containers and their logs | The built images (unless you add `--images`) |
 
-Options: `--yes` skips the question (for scripts); `--images` also removes the images built from this repository. Afterwards, run `scripts/setup.sh` to start again with an empty database. The database volume is shared by every checkout of this repository on the same Docker host.
+Options: `--yes` skips the question (for scripts); `--images` also removes the images built from this repository. Afterwards, run `scripts/setup.sh` to start again with an empty database. Both volumes are shared by every checkout of this repository on the same Docker host. If you might restore a database backup later, back up `cloudattacklab_secrets` first.
 
 ## Troubleshooting
 

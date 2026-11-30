@@ -204,6 +204,8 @@ On a new installation the Lab page says "No lab yet." Click **Create lab**, then
 
 ![The Lab page with a running lab](images/01-lab-running.jpg)
 
+*The screenshots in this guide were taken before version 0.4 and do not show the login, the user name and role in the sidebar, or the user menu.*
+
 The [user guide](user-guide.md) walks through everything else on the dashboard.
 
 ## 8. Check ShopCloud

@@ -13,7 +13,13 @@ CloudAttackLab is two Docker Compose projects on one machine:
 
 The user only starts the platform (`scripts/setup.sh`, `scripts/start.sh`, or `docker compose up -d`, with `--profile monitoring` for the monitoring stack) by hand. The backend starts, stops and resets the lab itself through the Docker socket. Until 18 November 2026 the monitoring stack was a third project, `cloudattacklab-monitoring`, with its own compose file; it became a profile so that it needs no separate command set and no `--env-file`.
 
-The backend is one FastAPI application (`backend/app/main.py`) with one Python package per module. Every route is under `/api/v1` (see [the API contract](api-contract.md)). PostgreSQL holds eight tables, created by Alembic migrations in `backend/alembic/`: `labs`, `scenario_runs`, `events`, `alerts` (and the link table `alert_events`), `incidents`, `response_actions`, `audit_log`, and `users`, which exists but is unused because there is no login yet.
+The backend is one FastAPI application (`backend/app/main.py`) with one Python package per module. Every route is under `/api/v1` (see [the API contract](api-contract.md)). PostgreSQL holds the tables created by the Alembic migrations in `backend/alembic/` (currently up to `0004`):
+
+- Labs and runs: `labs`, `scenario_runs`, `events`, `alerts` (and the link table `alert_events`), `incidents`, `response_actions`, `audit_log`.
+- Login: `users` and `user_sessions`.
+- Registered targets: `targets`, `target_secrets` (encrypted), `target_capabilities`, `target_authorizations`, `telemetry_sources`.
+
+Since version 0.4, every endpoint except `GET /health` and `POST /auth/login` needs a logged-in user with a high enough role, and every audit row names that user. See [Login, roles and secrets](#login-roles-and-secrets) below and the [security model](security-model.md).
 
 ## Containers and networks
 
@@ -92,7 +98,10 @@ The lab network being created by a different project, after the platform has sta
 | Incidents | `backend/app/incidents/` | Groups a run's alerts into incidents, computes the risk score, builds the timeline, closes incidents |
 | Response Manager | `backend/app/response_manager/` | Creates a response from the scenario's definition, waits for approval, executes it, verifies it, marks it reverted after cleanup or reset |
 | Reports | `backend/app/reports/` | Builds the JSON report of one run |
-| Audit | `backend/app/audit.py` | Writes one `audit_log` row for every lab, run, cleanup, response and incident action |
+| Audit | `backend/app/audit.py` | Writes one `audit_log` row for every lab, run, cleanup, response, incident, target, login and user action, with the logged-in user as the actor |
+| Login and roles | `backend/app/auth/` | Users, scrypt passwords, sessions in an HttpOnly cookie, CSRF tokens, lockout, the four roles (`viewer` < `operator` < `approver` < `admin`), the `/auth` and `/users` endpoints, and the `python -m app.auth.cli` commands (`bootstrap`, `create-user`, `reset-password`) |
+| Secret store | `backend/app/secret_store.py` | Encrypts and decrypts target secrets with Fernet. The key comes from `CAL_SECRET_KEY` or a key file (`CAL_SECRET_KEY_FILE`, in the `cloudattacklab_secrets` volume in Docker) |
+| Target connectors | `backend/app/connectors/`, `backend/app/targets/` | Registered targets outside the bundled lab: the connector per kind (`shopcloud`, `http`), verification, health checks, capabilities worked out from verified facts, and experiment authorizations |
 | Startup checks | `backend/app/startup.py` | At start, checks that the lab target URL points into the lab and warns about default credentials |
 | Dashboard | `frontend/` | React (Vite) pages Lab, Scenarios, Alerts, Incidents and a report view. All API calls go through `frontend/src/api.js`. Served by nginx in its container |
 | Monitoring stack | `monitoring/` | Loki stores logs; Alloy ships every container's logs to Loki with a `service` label; Grafana shows the provisioned "CloudAttackLab - Lab activity" dashboard |
@@ -215,6 +224,15 @@ The **timeline** (`incidents/timeline.py`) is built when it is requested, from t
 
 Statuses: `pending_approval` → `approved` → `executed` → `verified` or `failed`; or `rejected`; later `reverted`.
 
+## Login, roles and secrets
+
+Added in version 0.4 (migration `0004`). The full rules are in the [security model](security-model.md).
+
+- **Authentication.** `POST /api/v1/auth/login` checks the scrypt password hash, then sets two cookies. `cal_session` is HttpOnly and SameSite=Strict. `cal_csrf` is readable by the dashboard, which sends it back in `X-CSRF-Token` on every request that changes something. The database stores only the SHA-256 of each token, in `user_sessions`. The dashboard (`frontend/src/api.js`, `AuthProvider.jsx`) shows the login page whenever the API answers `401`.
+- **Authorization (RBAC).** `main.py` includes every router except health and login with `Depends(require_viewer)`. Each write endpoint adds `require_operator`, `require_approver` or `require_admin` (`auth/deps.py`). The services get the user name from the session and record it as the audit actor. For an experiment authorization it is also recorded as `authorized_by`.
+- **Startup.** The backend container runs `alembic upgrade head`, then `python -m app.auth.cli bootstrap`, which creates the first admin from `CAL_ADMIN_USERNAME` / `CAL_ADMIN_PASSWORD` only when there are no users, then starts the API.
+- **Target secrets.** `Target.integration_key` and `Target.control_token` are properties. They read and write encrypted rows in `target_secrets` through `secret_store.py`. Migration `0004` moved the existing plain-text values into those rows, encrypted, and dropped the old columns. The key is in the `cloudattacklab_secrets` Docker volume (`/var/lib/cloudattacklab/secret.key`), separate from `cloudattacklab_pgdata`. Lose the key, and the secrets cannot be decrypted: back up both volumes together.
+
 ## How data flows: from a scenario to an alert to a response
 
 ```mermaid
@@ -278,3 +296,8 @@ All settings are environment variables, read in `backend/app/config.py` and set 
 | `GF_SECURITY_ADMIN_PASSWORD` | none (required) | Grafana's admin password |
 | `LAB_START_TIMEOUT_SECONDS` | 180 | How long a lab start or reset may take |
 | `TELEMETRY_SINCE_GRACE_SECONDS` | 3 | Grace added to the end of a run's time window |
+| `CAL_ADMIN_USERNAME`, `CAL_ADMIN_PASSWORD` | `admin`, none | The first admin, created at the backend's first start if there are no users. `scripts/setup.sh` writes them |
+| `SESSION_TTL_HOURS` | 12 | How long a login lasts |
+| `SESSION_COOKIE_SECURE` | `false` | Set `true` only when the dashboard is served over HTTPS |
+| `LOGIN_MAX_FAILURES`, `LOGIN_LOCK_MINUTES` | 5, 5 | Wrong passwords in a row before the account is locked, and for how long |
+| `CAL_SECRET_KEY` | empty | Fernet key for target secrets. Leave it empty to use the key file in the `cloudattacklab_secrets` volume. Never set or change it once secrets are stored: secrets encrypted with another key cannot be read |
