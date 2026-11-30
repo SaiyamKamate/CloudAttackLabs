@@ -359,15 +359,16 @@ class TargetService:
                 f"These scenarios cannot run against a '{target.kind}' target: {', '.join(wrong) or 'none given'}. "
                 f"Allowed: {', '.join(allowed) or 'none'}.",
             )
-        if self.scenarios:
-            checks = self.capabilities(target)
-            missing = []
-            for scenario_id in scenario_ids:
-                check = find(checks, f"scenario:{scenario_id}")
-                if check is None or not check.supported:
-                    missing.append(f"{scenario_id}: {check.reason if check else 'not evaluated'}")
-            if missing:
-                raise ApiError(422, "capability_missing", f"The target cannot run: {'; '.join(missing)}.")
+        # Always checked: a service built without the scenario catalogue evaluates no
+        # scenario capability, so every requested scenario is refused (fail closed).
+        checks = self.capabilities(target)
+        missing = []
+        for scenario_id in scenario_ids:
+            check = find(checks, f"scenario:{scenario_id}")
+            if check is None or not check.supported:
+                missing.append(f"{scenario_id}: {check.reason if check else 'not evaluated'}")
+        if missing:
+            raise ApiError(422, "capability_missing", f"The target cannot run: {'; '.join(missing)}.")
         if not 1 <= duration_minutes <= self.settings.target_authorization_max_minutes:
             raise ApiError(
                 422, "invalid_duration",

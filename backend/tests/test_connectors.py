@@ -1,5 +1,6 @@
 """The connector layer: registration forms, plain HTTP targets, and capabilities from verified facts."""
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -9,11 +10,13 @@ from sqlalchemy import select
 
 from app.connectors.capabilities import evaluate, find
 from app.connectors.registry import CONNECTORS, CONNECTION_METHODS, get_connector
-from app.models import AuditLog, Target, TargetCapability, TelemetrySourceRecord
+from app.config import get_settings
+from app.errors import ApiError
+from app.models import AuditLog, Target, TargetAuthorization, TargetCapability, TelemetrySourceRecord
 from app.scenario_engine.router import get_scenario_engine
 from app.targets.integration_client import IntegrationClient
 from app.targets.router import get_client_factory
-from app.targets.service import make_rechecker, pinned_of
+from app.targets.service import TargetService, make_rechecker, pinned_of
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shopcloud"))
 from shop import integration as shop_integration  # noqa: E402
@@ -217,6 +220,62 @@ def test_authorization_is_recorded_under_the_logged_in_user(api):
                    json={"scenario_ids": ["authentication_abuse"], "acknowledgement": True,
                          "authorized_by": "someone-else"}).json()
     assert row["authorized_by"] == "test-admin"
+
+
+def verified_shop(api):
+    target = register_shop(api).json()
+    assert api.post(f"{API}/targets/{target['id']}/verify").status_code == 200
+    assert api.post(f"{API}/targets/{target['id']}/verify-telemetry").status_code == 200
+    return target
+
+
+def authorization_count(db):
+    db.expire_all()
+    return len(db.scalars(select(TargetAuthorization)).all())
+
+
+def test_a_service_without_the_scenario_catalogue_cannot_skip_the_capability_check(api, db):
+    # The service used to skip the capability check when it had no scenario catalogue.
+    target = verified_shop(api)
+    service = TargetService(db, get_settings(), scenario_kinds={"authentication_abuse": "shopcloud"})
+    assert service.scenarios == []
+    with pytest.raises(ApiError) as refused:
+        service.authorize(
+            uuid.UUID(target["id"]), scenario_ids=["authentication_abuse"], duration_minutes=30,
+            authorized_by="test-admin", acknowledgement=True, max_runs=1,
+        )
+    assert refused.value.status_code == 422 and refused.value.error == "capability_missing"
+    assert "authentication_abuse: not evaluated" in refused.value.detail
+    assert authorization_count(db) == 0
+
+
+def test_an_empty_scenario_list_is_refused(api, db):
+    target = verified_shop(api)
+    response = api.post(f"{API}/targets/{target['id']}/authorizations",
+                        json={"scenario_ids": [], "acknowledgement": True})
+    assert response.status_code == 422 and response.json()["error"] == "validation_error"
+    service = TargetService(db, get_settings(), scenarios=get_scenario_engine().list())
+    with pytest.raises(ApiError) as refused:  # the service refuses it too, not only the request schema
+        service.authorize(
+            uuid.UUID(target["id"]), scenario_ids=[], duration_minutes=30,
+            authorized_by="test-admin", acknowledgement=True, max_runs=1,
+        )
+    assert refused.value.error == "scenario_not_allowed"
+    assert authorization_count(db) == 0
+
+
+def test_an_empty_scenario_catalogue_authorizes_nothing(api, app, db):
+    target = verified_shop(api)
+
+    class EmptyEngine:
+        def list(self):
+            return []
+
+    app.dependency_overrides[get_scenario_engine] = lambda: EmptyEngine()
+    response = api.post(f"{API}/targets/{target['id']}/authorizations",
+                        json={"scenario_ids": ["authentication_abuse"], "acknowledgement": True})
+    assert response.status_code == 422 and response.json()["error"] == "scenario_not_allowed"
+    assert authorization_count(db) == 0
 
 
 def test_shopcloud_needs_both_secrets(api):
