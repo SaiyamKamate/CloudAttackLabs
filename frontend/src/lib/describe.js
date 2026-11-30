@@ -200,9 +200,15 @@ export function parseRisk(explanation) {
   for (const line of explanation.split('\n')) {
     const match = line.match(/^([+-]\d+): (.*)$/)
     if (match) factors.push({ points: Number(match[1]), reason: match[2].replace(/\.$/, '') })
-    else if (line.trim() && !line.startsWith('Risk score:')) notes.push(line)
+    else if (line.trim() && !line.startsWith('Risk score:') && !line.startsWith('Level:')) notes.push(line)
   }
   return { factors, notes }
+}
+
+// The tone of a risk level name; levels outside the default four fall back to the score.
+export function riskLevelTone(level, value) {
+  if (['low', 'medium', 'high', 'critical'].includes(level)) return level
+  return riskTone(value)
 }
 
 export function riskTone(value) {

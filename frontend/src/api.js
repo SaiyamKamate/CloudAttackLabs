@@ -106,6 +106,12 @@ export const api = {
   listIncidents: (params = {}) => request('/incidents' + query(params)),
   getIncident: (incidentId) => request(`/incidents/${incidentId}`),
   closeIncident: (incidentId) => request(`/incidents/${incidentId}/close`, { method: 'POST' }),
+  // Risk (Phase 2): the model, a summary, an incident's history (its trend) and reassessment.
+  getRiskModel: () => request('/risk/model'),
+  getRiskSummary: () => request('/risk/summary'),
+  getIncidentRisk: (incidentId) => request(`/incidents/${incidentId}/risk`),
+  reassessIncidentRisk: (incidentId) => request(`/incidents/${incidentId}/risk/reassess`, { method: 'POST' }),
+  reassessOpenIncidents: () => request('/risk/reassess', { method: 'POST' }),
   requestResponse: (incidentId) => request(`/incidents/${incidentId}/responses`, { method: 'POST' }),
   approveResponse: (responseId) => request(`/responses/${responseId}/approve`, { method: 'POST' }),
   rejectResponse: (responseId) => request(`/responses/${responseId}/reject`, { method: 'POST' }),

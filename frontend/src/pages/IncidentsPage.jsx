@@ -16,6 +16,7 @@ import { SeverityBadge, StatusBadge } from '../components/ui/Badges.jsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/States.jsx'
 import DataTable from '../components/ui/DataTable.jsx'
 import RiskBreakdown from '../components/domain/RiskBreakdown.jsx'
+import RiskHistory from '../components/domain/RiskHistory.jsx'
 import IncidentTimeline from '../components/domain/IncidentTimeline.jsx'
 import ResponsePanel from '../components/domain/ResponsePanel.jsx'
 import EventTable from '../components/domain/EventTable.jsx'
@@ -316,7 +317,10 @@ function IncidentWorkspace({ incidentId }) {
 
           <div className="stack">
             <Panel title="Risk assessment" icon={Gauge}>
-              <RiskBreakdown score={incident.risk_score} explanation={incident.risk_explanation} />
+              <div className="stack">
+                <RiskBreakdown score={incident.risk_score} explanation={incident.risk_explanation} level={incident.risk_level} />
+                <RiskHistory key={`${incident.id}-${incident.risk_score}`} incidentId={incident.id} onChange={data.reload} />
+              </div>
             </Panel>
             <ResponsePanel
               key={`${incident.id}-${incident.status}`}
