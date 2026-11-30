@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, ChevronDown, ChevronRight, Menu, RefreshCw, Server, ShieldCheck, Siren, User } from 'lucide-react'
-import { usePlatform } from '../../lib/context.js'
+import { Bell, ChevronDown, ChevronRight, LogOut, Menu, RefreshCw, Server, ShieldCheck, Siren, User } from 'lucide-react'
+import { useAuth, usePlatform } from '../../lib/context.js'
+import { ROLE_HELP } from '../../lib/roles.js'
 import { backendLabel, backendTone } from '../../lib/nav.js'
 import { href, navigate } from '../../lib/router.js'
 import { labStatusTone } from '../../lib/describe.js'
@@ -110,20 +111,22 @@ function Notifications() {
 }
 
 function ProfileMenu() {
+  const { user, logout } = useAuth()
   const [open, setOpen] = useState(false)
   const ref = useDismiss(open, setOpen)
   return (
     <div className="popover-anchor" ref={ref}>
-      <button className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label="User menu" title="User">
+      <button className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label="User menu" title={`${user.username} (${user.role})`}>
         <span className="avatar" style={{ width: 24, height: 24 }}><User size={12} /></span>
       </button>
       {open && (
         <div className="popover" style={{ width: 280 }}>
           <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--border)' }}>
-            <div className="strong">anonymous</div>
-            <div className="small muted">The backend has no login. Every action is audited with actor “anonymous”.</div>
+            <div className="strong">{user.username}</div>
+            <div className="small muted">Role: {user.role} — {ROLE_HELP[user.role]}. Every action is audited under this name.</div>
           </div>
-          <button className="menu-item" onClick={() => { setOpen(false); navigate('settings') }}>Settings and platform info</button>
+          <button className="menu-item" onClick={() => { setOpen(false); navigate('settings') }}>Settings, users and platform info</button>
+          <button className="menu-item" onClick={() => { setOpen(false); logout() }}><LogOut size={14} style={{ marginTop: 2 }} /> Log out</button>
         </div>
       )}
     </div>

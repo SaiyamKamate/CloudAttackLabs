@@ -1,11 +1,12 @@
 import { PanelLeftClose, PanelLeftOpen, Settings, Shield, User } from 'lucide-react'
 import { NAV, backendLabel, backendTone } from '../../lib/nav.js'
 import { href } from '../../lib/router.js'
-import { usePlatform } from '../../lib/context.js'
+import { useAuth, usePlatform } from '../../lib/context.js'
 import { StatusIndicator } from '../ui/Badges.jsx'
 
 export default function AppSidebar({ page, collapsed, onToggle, onNavigate }) {
   const { backend, attention, runActive } = usePlatform()
+  const { user } = useAuth()
   const counts = {
     incidents: attention.openIncidents ? { value: attention.openIncidents, attn: false } : null,
     responses: attention.pending.length ? { value: attention.pending.length, attn: true } : null,
@@ -62,8 +63,8 @@ export default function AppSidebar({ page, collapsed, onToggle, onNavigate }) {
         <div className="sidebar-user">
           <div className="avatar"><User size={13} /></div>
           <div className="sidebar-user-text" style={{ minWidth: 0 }}>
-            <div className="small" style={{ color: 'var(--text)' }}>anonymous</div>
-            <div className="dim" style={{ fontSize: 11 }}>Local lab operator</div>
+            <div className="small" style={{ color: 'var(--text)' }}>{user.username}</div>
+            <div className="dim" style={{ fontSize: 11 }}>{user.role}</div>
           </div>
         </div>
         <button className="nav-item desktop-only" onClick={onToggle} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
