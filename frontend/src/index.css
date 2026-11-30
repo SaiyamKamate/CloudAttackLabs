@@ -953,6 +953,26 @@ p { margin: 0 0 8px; }
 .risk-fill.medium { background: var(--medium); }
 .risk-fill.low { background: var(--low); }
 .risk-fill.neutral { background: var(--text-dim); }
+.risk-level { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; border: 1px solid currentColor; white-space: nowrap; }
+.risk-level.critical { color: var(--critical); }
+.risk-level.high { color: var(--high); }
+.risk-level.medium { color: var(--medium); }
+.risk-level.low { color: var(--low); }
+.risk-level.neutral { color: var(--text-dim); }
+.risk-trend { width: 100%; height: 64px; display: block; }
+.risk-trend-grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 3; }
+.risk-trend-line { fill: none; stroke-width: 2; stroke: var(--text-dim); }
+.risk-trend-line.critical, .risk-trend-dot.critical { stroke: var(--critical); fill: var(--critical); }
+.risk-trend-line.high, .risk-trend-dot.high { stroke: var(--high); fill: var(--high); }
+.risk-trend-line.medium, .risk-trend-dot.medium { stroke: var(--medium); fill: var(--medium); }
+.risk-trend-line.low, .risk-trend-dot.low { stroke: var(--low); fill: var(--low); }
+.risk-trend-line.critical, .risk-trend-line.high, .risk-trend-line.medium, .risk-trend-line.low { fill: none; }
+.risk-history { width: 100%; border-collapse: collapse; font-size: 12px; }
+.risk-history th { text-align: left; font-weight: 600; color: var(--text-dim); padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.risk-history td { padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.risk-history .num { text-align: right; font-variant-numeric: tabular-nums; }
+.risk-up { color: var(--high); }
+.risk-down { color: var(--low); }
 .factor { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); align-items: baseline; }
 .factor:first-child { border-top: 0; }
 .factor-pts { font-family: var(--mono); font-size: 12px; text-align: right; font-weight: 600; }

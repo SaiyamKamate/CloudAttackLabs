@@ -65,5 +65,8 @@ def mark_reverted(
         # explanation now says the response was reverted and by what.
         session.flush()
         for incident in {row.incident_id: row.incident for row in rows}.values():
-            refresh_risk(session, incident, scenario_threshold(session, incident))
+            refresh_risk(
+                session, incident, scenario_threshold(session, incident),
+                trigger="response_reverted", actor=actor,
+            )
     return rows

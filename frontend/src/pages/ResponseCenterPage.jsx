@@ -134,7 +134,7 @@ export default function ResponseCenterPage() {
             </div>
             <ResponsePanel key={selected.id} incidentId={selected.incident_id} closed={selected.incident.status === 'closed'} onChange={refreshAttention} />
             <Panel title="Incident risk">
-              <RiskBreakdown score={selected.incident.risk_score} explanation={selected.incident.risk_explanation} />
+              <RiskBreakdown score={selected.incident.risk_score} explanation={selected.incident.risk_explanation} level={selected.incident.risk_level} />
             </Panel>
             {selected.incident.responses.length > 1 && (
               <div className="small muted">

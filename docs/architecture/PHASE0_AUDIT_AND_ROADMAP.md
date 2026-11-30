@@ -369,6 +369,32 @@ Changed from the plan, and why:
 - **The bundled lab stays on the Lab Manager path.** Only registered targets go through connectors. Moving the bundled lab (Docker Compose start/stop/reset) behind the same interface is part of the Docker connector, listed as not available yet.
 - **Not done in Phase 1:** splitting `scenario_engine/service.py` (D8) and CI configuration (D9). `scripts/test.sh` runs every suite locally.
 
+## Phase 2 status
+
+Done (30 November 2026), with tests:
+
+- `app/risk/`:
+  - a versioned risk model in `risk_model.yaml`, validated strictly; an invalid file stops the start-up with the reason;
+  - a pure `assess(snapshot, model)` that states every factor's points, input value and reason;
+  - `RiskEngine` for snapshots, storage and triggers (`test_risk_engine.py`).
+- Factors: severity, volume over threshold, correlated alerts, asset criticality (the target's, or the bundled lab default), ongoing activity, verified response. Levels: low, medium, high, critical.
+- The default model gives the same score as the previous heuristic for every bundled-lab incident; a test checks this over a grid of inputs. All existing tests pass unchanged.
+- Migration 0005:
+  - `incidents.risk_level` and `incident_risk_assessments`;
+  - existing scores are kept and recorded as `legacy` history rows;
+  - tested on PostgreSQL for upgrade, backfill and downgrade.
+- Triggers: `new_alert`, `response_verified`, `response_reverted`, `manual` (operator), `model_changed` (admin). Manual and model-wide reassessment are audited.
+- API: `GET /risk/model`, `GET /risk/summary`, `GET /incidents/{id}/risk` (history = trend), `POST /incidents/{id}/risk/reassess`, `POST /risk/reassess`.
+- Dashboard: level badge, risk history with a trend line and Reassess on the incident page, and a Risk model panel on Settings. Docs: [risk model](../risk-model.md).
+
+Changed from the plan, and why:
+
+- **The model file lives in the backend package** (`backend/app/risk/risk_model.yaml`), not in a mounted folder. It is versioned with the code and needs no new Docker mount; changing it means rebuilding the backend image.
+- **Not in the model yet: confidence, attack stage, business impact.** Their data comes with Phase 4 (alert confidence, MITRE mapping, attack-chain stages) and with target tags. Each is listed as not available in [risk model](../risk-model.md), never scored with a made-up value.
+- **Ongoing activity is 0 for run-based incidents** until continuous collection (Phase 4) adds evidence after an incident was opened.
+- **The risk threshold is still read from the scenario** (D5, unchanged). Storing the threshold on each alert belongs to the rule changes in Phase 4.
+- **No dashboard-wide risk trend chart.** The history table holds the data; the chart over all incidents is part of the Phase 8 frontend work. The per-incident trend is done.
+
 ## 14. Decisions needed before Phase 1
 
 1. **Authentication in Phase 1** (recommended), or later? It is a prerequisite for meaningful approvals and for any AWS response.

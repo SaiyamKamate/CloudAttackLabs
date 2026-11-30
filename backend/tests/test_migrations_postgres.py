@@ -111,3 +111,53 @@ def test_upgrade_moves_secrets_matches_models_and_downgrades(pg):
     alembic("upgrade", "head")
     alembic("downgrade", "base")
     assert set(inspect(pg).get_table_names()) <= {"alembic_version"}
+
+
+LEGACY_EXPLANATION = (
+    "Risk score: 40 out of 100.\n"
+    "+40: the highest alert severity is medium.\n"
+    "+20: 10 event(s) over the detection threshold of 10 (2 points each, at most 20).\n"
+    "+0: 0 additional correlated alert(s) (5 points each, at most 15).\n"
+    "-20: a response action (temporary_rate_limit) was verified as working.\n"
+    "This score is a simple rule of thumb for comparing incidents inside this lab."
+)
+
+
+def test_0005_keeps_existing_scores_and_starts_their_history(pg):
+    alembic("upgrade", "0004")
+    lab_id, scored, unscored = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    created = datetime(2026, 11, 20, 9, 30, tzinfo=timezone.utc)
+    with pg.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO labs (id, name, target, environment, status, created_at, updated_at) "
+            "VALUES (:id, 'evaluation', 'shopcloud', 'docker', 'stopped', :now, :now)"), {"id": lab_id, "now": created})
+        for incident_id, score, explanation in ((scored, 40, LEGACY_EXPLANATION), (unscored, None, None)):
+            conn.execute(text(
+                "INSERT INTO incidents (id, lab_id, title, status, risk_score, risk_explanation, created_at) "
+                "VALUES (:id, :lab, 'Repeated Failed Login Attempts', 'open', :score, :explanation, :created)"),
+                {"id": incident_id, "lab": lab_id, "score": score, "explanation": explanation, "created": created})
+
+    alembic("upgrade", "head")
+
+    with pg.connect() as conn:
+        rows = {r.id: r for r in conn.execute(text("SELECT id, risk_score, risk_explanation, risk_level FROM incidents"))}
+        assert (rows[scored].risk_score, rows[scored].risk_explanation, rows[scored].risk_level) == (
+            40, LEGACY_EXPLANATION, "medium")
+        assert (rows[unscored].risk_score, rows[unscored].risk_level) == (None, None)
+        history = conn.execute(text(
+            "SELECT incident_id, trigger, actor, score, level, previous_score, model_version, factors, explanation, "
+            "assessed_at FROM incident_risk_assessments")).all()
+    assert len(history) == 1  # only the scored incident
+    row = history[0]
+    assert (row.incident_id, row.trigger, row.actor, row.score, row.level, row.previous_score, row.model_version) == (
+        scored, "migrated", "migration", 40, "medium", None, "legacy")
+    assert [f["points"] for f in row.factors] == [40, 20, 0, -20]
+    assert row.factors[3]["reason"] == "a response action (temporary_rate_limit) was verified as working"
+    assert row.explanation == LEGACY_EXPLANATION and row.assessed_at == created
+
+    alembic("downgrade", "0004")
+    assert "incident_risk_assessments" not in inspect(pg).get_table_names()
+    assert "risk_level" not in {c["name"] for c in inspect(pg).get_columns("incidents")}
+    with pg.connect() as conn:
+        assert conn.execute(text("SELECT risk_score, risk_explanation FROM incidents WHERE id = :id"),
+                            {"id": scored}).one() == (40, LEGACY_EXPLANATION)

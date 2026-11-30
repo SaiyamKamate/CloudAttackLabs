@@ -13,9 +13,10 @@ CloudAttackLab is two Docker Compose projects on one machine:
 
 The user only starts the platform (`scripts/setup.sh`, `scripts/start.sh`, or `docker compose up -d`, with `--profile monitoring` for the monitoring stack) by hand. The backend starts, stops and resets the lab itself through the Docker socket. Until 18 November 2026 the monitoring stack was a third project, `cloudattacklab-monitoring`, with its own compose file; it became a profile so that it needs no separate command set and no `--env-file`.
 
-The backend is one FastAPI application (`backend/app/main.py`) with one Python package per module. Every route is under `/api/v1` (see [the API contract](api-contract.md)). PostgreSQL holds the tables created by the Alembic migrations in `backend/alembic/` (currently up to `0004`):
+The backend is one FastAPI application (`backend/app/main.py`) with one Python package per module. Every route is under `/api/v1` (see [the API contract](api-contract.md)). PostgreSQL holds the tables created by the Alembic migrations in `backend/alembic/` (currently up to `0005`):
 
 - Labs and runs: `labs`, `scenario_runs`, `events`, `alerts` (and the link table `alert_events`), `incidents`, `response_actions`, `audit_log`.
+- Risk: `incident_risk_assessments`, the history of every incident's risk assessments.
 - Login: `users` and `user_sessions`.
 - Registered targets: `targets`, `target_secrets` (encrypted), `target_capabilities`, `target_authorizations`, `telemetry_sources`.
 
@@ -95,7 +96,8 @@ The lab network being created by a different project, after the platform has sta
 | Telemetry sources | `backend/app/telemetry/source.py`, `loki.py`, `container.py`, `factory.py` | Read raw records: ShopCloud's logs (from Docker or Loki), the test container's Docker events, Falco's alerts |
 | Normalization | `backend/app/telemetry/normalize.py`, `container.py`, `ingest.py` | Turn each raw record into a `NormalizedEvent` and store it, never twice, with the raw record kept beside it |
 | Detection Engine | `backend/app/detection/`, `rules/` | Loads and validates rule files and runs the scenario's rule (every rule, for an observation run) over the run's events; raises one alert per group that reaches the threshold |
-| Incidents | `backend/app/incidents/` | Groups a run's alerts into incidents, computes the risk score, builds the timeline, closes incidents |
+| Incidents | `backend/app/incidents/` | Groups a run's alerts into incidents, asks the risk engine to assess them, builds the timeline, closes incidents |
+| Risk engine | `backend/app/risk/` | The versioned risk model (`risk_model.yaml`), the pure `assess()` function, each incident's assessment history and triggers, and the `/risk` endpoints ([risk model](risk-model.md)) |
 | Response Manager | `backend/app/response_manager/` | Creates a response from the scenario's definition, waits for approval, executes it, verifies it, marks it reverted after cleanup or reset |
 | Reports | `backend/app/reports/` | Builds the JSON report of one run |
 | Audit | `backend/app/audit.py` | Writes one `audit_log` row for every lab, run, cleanup, response, incident, target, login and user action, with the logged-in user as the actor |
@@ -210,7 +212,15 @@ The threshold and window actually used come from the scenario's `detection` sect
 3. A new alert joins the oldest incident of its run that holds a related alert; otherwise it opens a new one.
 4. Incidents are never merged or split later.
 
-The **risk score** (`incidents/risk.py`) is 0–100: base points for the highest alert severity (info 10, low 25, medium 40, high 60, critical 80); plus 2 per event over the threshold (at most 20); plus 5 per extra correlated alert (at most 15); minus 20 while a verified response is still applied. It is recomputed when an alert joins, a response is verified, or a response is reverted, and it comes with a written explanation.
+The **risk score** comes from the risk engine (`backend/app/risk/`, since version 0.5). It is 0–100, the sum of explained factors whose weights are in a versioned YAML model. The factors in model 2.0:
+- the highest alert severity (info 10, low 25, medium 40, high 60, critical 80);
+- 2 per event over the threshold (at most 20);
+- 5 per extra correlated alert (at most 15);
+- the asset's criticality (the bundled lab counts as medium, 0);
+- +10 while evidence keeps arriving after the incident was opened;
+- −20 while a verified response is still applied.
+
+Each score has a level (low, medium, high, critical). The engine reassesses an incident when an alert joins, a response is verified or reverted, an operator asks, or an admin reassesses open incidents after changing the model. Each assessment is stored in `incident_risk_assessments` with its factors, model version and trigger; the incident keeps the latest score, explanation and level. See [risk model](risk-model.md).
 
 The **timeline** (`incidents/timeline.py`) is built when it is requested, from the run, the events, the alerts and the audit log. Nothing extra is stored.
 

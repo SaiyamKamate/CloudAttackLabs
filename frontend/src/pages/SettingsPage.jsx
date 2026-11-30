@@ -12,6 +12,7 @@ import { Callout, KeyValue, PageHeader, Panel } from '../components/ui/Layout.js
 import { StatusBadge } from '../components/ui/Badges.jsx'
 import { ErrorState, LoadingState } from '../components/ui/States.jsx'
 import DataTable from '../components/ui/DataTable.jsx'
+import RiskModelPanel from '../components/domain/RiskModelPanel.jsx'
 
 // Platform information, the dashboard's own preferences and, for admins, the users.
 export default function SettingsPage({ sidebarCollapsed, setSidebarCollapsed }) {
@@ -20,7 +21,7 @@ export default function SettingsPage({ sidebarCollapsed, setSidebarCollapsed }) 
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Your account, users, platform information and dashboard preferences. Backend settings are read from .env and cannot be changed here." />
+      <PageHeader title="Settings" subtitle="Your account, users, the risk model, platform information and dashboard preferences. Backend settings are read from .env and cannot be changed here." />
       <div className="stack">
         <div className="grid grid-2">
           <Panel title="Your account">
@@ -41,6 +42,7 @@ export default function SettingsPage({ sidebarCollapsed, setSidebarCollapsed }) 
           </Panel>
         </div>
         {can('admin') && <UsersPanel me={user} />}
+        <RiskModelPanel />
         <Panel title="Active lab configuration">
           <KeyValue rows={[
             ['Lab', activeLab ? `${activeLab.name} (${activeLab.status})` : 'none'],

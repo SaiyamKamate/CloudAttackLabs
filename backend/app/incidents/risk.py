@@ -12,6 +12,12 @@ its explanation, limited to 0-100:
 
 It only compares incidents inside this lab. It does not predict financial loss
 and is not a universal measure of risk; the explanation says so.
+
+Since Phase 2 the stored score comes from the risk engine (app/risk/), whose
+default model (app/risk/risk_model.yaml) gives the same points as compute_risk
+below for every bundled-lab incident, and adds asset criticality, ongoing
+activity, a level and a history. compute_risk is kept as the reference the
+engine is tested against.
 """
 from __future__ import annotations
 
@@ -20,9 +26,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from sqlalchemy import select
-
-from ..models import AuditLog, Incident, ResponseAction, ResponseStatus, ScenarioRun
+from ..models import Incident
 
 SEVERITY_POINTS = {"info": 10, "low": 25, "medium": 40, "high": 60, "critical": 80}
 SEVERITY_ORDER = ["info", "low", "medium", "high", "critical"]
@@ -123,60 +127,27 @@ def compute_risk(
     return Risk(score=score, factors=tuple(factors), explanation="\n".join(lines))
 
 
-def refresh_risk(session: Session, incident: Incident, threshold: Optional[int]) -> Risk:
-    """Recompute and store the incident's score and explanation. The caller commits."""
-    alerts = sorted(incident.alerts, key=lambda alert: str(alert.id))
-    worked = [
-        response
-        for response in sorted(incident.responses, key=lambda r: r.requested_at)
-        if response.verified_at is not None and (response.verification_result or {}).get("passed") is True
-    ]
-    applied = next((r.action for r in worked if r.status == ResponseStatus.verified.value), None)
-    reverted = next((r for r in reversed(worked) if r.status == ResponseStatus.reverted.value), None)
-    risk = compute_risk(
-        severities=[alert.severity for alert in alerts],
-        event_counts=[alert.event_count for alert in alerts],
-        threshold=threshold,
-        verified_response=applied,
-        reverted_response=(reverted.action, _reverted_by(session, reverted)) if reverted and not applied else None,
-    )
-    incident.risk_score = risk.score
-    incident.risk_explanation = risk.explanation
-    return risk
+def refresh_risk(
+    session: Session,
+    incident: Incident,
+    threshold: Optional[int],
+    *,
+    trigger: str = "new_alert",
+    actor: str = "system",
+):
+    """Reassess the incident with the risk engine (app/risk/), store the score,
+    level and explanation on it, and append the assessment to its history.
 
+    Kept as the entry point for the detection and response code. The caller commits.
+    """
+    from ..risk.service import RiskEngine  # late: app.risk imports the models this module imports
 
-def _reverted_by(session: Session, response: ResponseAction) -> str:
-    """What reverted a response, from its response.reverted audit row (e.g. "cleanup:manual", "lab.reset")."""
-    row = session.scalars(
-        select(AuditLog)
-        .where(
-            AuditLog.object_type == "response_action",
-            AuditLog.object_id == str(response.id),
-            AuditLog.action == "response.reverted",
-        )
-        .order_by(AuditLog.id.desc())
-    ).first()
-    trigger = (row.detail or {}).get("trigger") if row is not None else None
-    return trigger or "cleanup"
+    assessment, _ = RiskEngine(session).reassess(incident, trigger=trigger, actor=actor, threshold=threshold)
+    return assessment
 
 
 def scenario_threshold(session: Session, incident: Incident) -> Optional[int]:
-    """The detection threshold the incident's alerts were raised with, if it can be read.
+    """The detection threshold the incident's alerts were raised with (moved to app.risk.service)."""
+    from ..risk.service import scenario_threshold as _scenario_threshold
 
-    The scenario's own threshold; for an observation run, the threshold its
-    first alert's rule was checked with.
-    """
-    run = session.get(ScenarioRun, incident.run_id) if incident.run_id else None
-    if run is None:
-        return None
-    from ..detection.checks import threshold_for
-    from ..errors import ApiError
-    from ..scenario_engine.router import get_scenario_engine  # late: avoids an import cycle
-
-    try:
-        scenario = get_scenario_engine().get(run.scenario_id)
-    except ApiError:
-        return None
-
-    first = min(incident.alerts, key=lambda alert: str(alert.id), default=None)
-    return threshold_for(scenario, run.parameters, first.rule_id if first is not None else None)
+    return _scenario_threshold(session, incident)

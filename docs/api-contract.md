@@ -111,9 +111,25 @@ Run statuses: `pending`, `running`, `completed`, `incomplete`, `failed`, `cleane
 | `GET` | `/incidents/{incident_id}` | | `200` Incident plus `alerts`, `responses` and `timeline` | |
 | `POST` | `/incidents/{incident_id}/close` | no body | `200` Incident, now `closed` | `incident_closed` (already closed), `response_in_progress` (a response is still pending approval) |
 
-**Incident:** `id`, `lab_id`, `run_id`, `title`, `status` (`open` or `closed`), `created_at`, `correlation_key`, `risk_score` (0–100), `risk_explanation`.
+**Incident:** `id`, `lab_id`, `run_id`, `title`, `status` (`open` or `closed`), `created_at`, `correlation_key`, `risk_score` (0–100), `risk_explanation`, `risk_level` (a level name from the risk model, for example `high`; `null` if never scored). All three come from the latest risk assessment (see [Risk](#risk)).
 
 **Timeline entry:** `time`, `type` (one of `scenario_started`, `event`, `alert_fired`, `scenario_finished`, `response_requested`, `response_approved`, `response_rejected`, `response_executed`, `response_verified`, `response_failed`, `response_reverted`, `cleanup`, `incident_closed`), `description`, `evidence` = `{kind, id, href, raw_event_reference, source, rule_id}`, where `kind` is `run`, `event`, `alert`, `response` or `audit` and `href` is the API path of the evidence.
+
+## Risk
+
+The risk engine (`app/risk/`, [risk model](risk-model.md)). Reading needs any role; reassessing one incident needs `operator`; reassessing every open incident needs `admin`.
+
+| Method | Path | Body | Returns | Errors |
+|---|---|---|---|---|
+| `GET` | `/risk/model` | | `200` `{version, source, levels: [{name, min_score}], factors}`: the active model and every weight | |
+| `GET` | `/risk/summary` | | `200` `{model_version, open_incidents, by_level: {level: count}, unscored, assessed_with_older_model}`. The last counts open incidents with alerts whose latest assessment used another model version: the ones `POST /risk/reassess` would update | |
+| `GET` | `/incidents/{incident_id}/risk` | | `200` Incident risk | `404 incident_not_found` |
+| `POST` | `/incidents/{incident_id}/risk/reassess` | none | `200` Incident risk, with a new `manual` assessment | `404 incident_not_found`, `409 nothing_to_assess` (no alerts) |
+| `POST` | `/risk/reassess` | none | `200` `{model_version, reassessed: [{id, score, level}]}`: every open incident with alerts, reassessed with trigger `model_changed` | |
+
+**Incident risk:** `incident_id`, `score`, `level`, `explanation`, `model_version` (of the latest assessment), `history`: every Assessment, oldest first.
+
+**Assessment:** `id`, `assessed_at`, `trigger` (`new_alert`, `response_verified`, `response_reverted`, `manual`, `model_changed`, `migrated`), `actor`, `score`, `level`, `previous_score`, `model_version` (`legacy` for a score from before migration 0005), `factors` = `[{key, points, value, reason}]`, `explanation`.
 
 ## Response actions
 

@@ -187,7 +187,10 @@ class ResponseManager:
                 row.verification_result = result
                 self._audit(row, "response.verified", result)
                 # A verified response lowers the incident's risk score.
-                refresh_risk(self.session, incident, scenario.detection.threshold)
+                refresh_risk(
+                    self.session, incident, scenario.detection.threshold,
+                    trigger="response_verified", actor=self.actor,
+                )
                 self.session.commit()
             else:
                 self._fail(row, {"stage": "verify", **result})
@@ -236,7 +239,10 @@ class ResponseManager:
             row.status = ResponseStatus.verified.value
             row.verification_result = result
             self._audit(row, "response.verified", result)
-            refresh_risk(self.session, incident, scenario.detection.threshold)
+            refresh_risk(
+                self.session, incident, scenario.detection.threshold,
+                trigger="response_verified", actor=self.actor,
+            )
             self.session.commit()
         else:
             self._fail(row, {"stage": "verify", **result})
