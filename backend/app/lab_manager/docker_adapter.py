@@ -143,6 +143,12 @@ class DockerComposeAdapter(LabAdapter):
         self._run([self.docker_bin, "stop", "--time", "5", info.id], what="docker stop", timeout=60)
         return info
 
+    def start_test_container(self, container: str) -> ContainerInfo:
+        info = self.inspect(container)
+        check_test_container(info, self.project)  # refuse before touching anything
+        self._run([self.docker_bin, "start", info.id], what="docker start", timeout=60)
+        return info
+
     def recreate_service(self, service: str) -> None:
         self._compose(
             "up", "--detach", "--force-recreate", "--no-deps", "--wait", "--wait-timeout",

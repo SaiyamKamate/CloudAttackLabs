@@ -395,6 +395,29 @@ Changed from the plan, and why:
 - **The risk threshold is still read from the scenario** (D5, unchanged). Storing the threshold on each alert belongs to the rule changes in Phase 4.
 - **No dashboard-wide risk trend chart.** The history table holds the data; the chart over all incidents is part of the Phase 8 frontend work. The per-incident trend is done.
 
+## Phase 3 status
+
+Done (1 December 2026), with tests. Design, audit and decisions: [PHASE3_RESPONSE_ENGINE_DESIGN.md](PHASE3_RESPONSE_ENGINE_DESIGN.md); user documentation: [response engine](../response-engine.md).
+
+- `app/response/`:
+  - an action catalog;
+  - a response policy (approval, limits and recommendation rules; validated at start-up);
+  - adapters behind one interface: ShopCloud rate limit, Docker test container;
+  - the engine and the recommender.
+- Plans with ordered actions and a derived status, and impact previews bound to a fingerprint.
+- Approval: separation of duties for disruptive actions with an audited admin override, an optional second approver, expiry, and rejection reasons.
+- The guard, resource locks, an execution limit, and `inconclusive` verification with re-verify. Explicit rollback restores the captured state and verifies it; cleanup and reset record a baseline check. Recovery at start-up.
+- Risk: verified mitigation lowers risk, nothing else does; new trigger `response_rolled_back`.
+- Migration 0006 (backfill of every existing response into a one-action plan), tested on PostgreSQL.
+- API (`GET /responses`, recommendations, plans, reverify, rollback, policy); dashboard plan view, Response Center on one request, policy panel. All existing tests pass unchanged.
+
+Changed from the design, and why:
+
+- **No `response_jobs` table.** Approval stays synchronous (decision 2), so durability comes from the per-attempt rows and the start-up sweep, which marks an interrupted attempt and makes its action `inconclusive`. `?wait=false` runs the execution on a thread.
+- **The admin override goes through `approve`.** It is recorded in `response_approvals` and in the `response.approved` audit row (`decision: overridden`), not as a separate endpoint or audit action. That keeps the existing API, scripts and audit-trail tests unchanged.
+- **Re-verification is `POST /responses/{id}/reverify`**, because an existing test guarantees that `/responses/{id}/verify` does not exist.
+- **A verification that fails keeps the status `failed`** (not a new `verification_failed`), so existing clients and tests read it as before.
+
 ## 14. Decisions needed before Phase 1
 
 1. **Authentication in Phase 1** (recommended), or later? It is a prerequisite for meaningful approvals and for any AWS response.

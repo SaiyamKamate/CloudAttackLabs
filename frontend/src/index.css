@@ -973,6 +973,12 @@ p { margin: 0 0 8px; }
 .risk-history .num { text-align: right; font-variant-numeric: tabular-nums; }
 .risk-up { color: var(--high); }
 .risk-down { color: var(--low); }
+.rec-card { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.rec-card.blocked { opacity: 0.75; cursor: default; }
+.rec-card input { margin-top: 3px; }
+.action-card { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+.action-card > summary { list-style: none; }
+.action-card > summary::-webkit-details-marker { display: none; }
 .factor { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); align-items: baseline; }
 .factor:first-child { border-top: 0; }
 .factor-pts { font-family: var(--mono); font-size: 12px; text-align: right; font-weight: 600; }

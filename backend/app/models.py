@@ -49,13 +49,42 @@ class IncidentStatus(str, Enum):
 
 
 class ResponseStatus(str, Enum):
+    proposed = "proposed"                  # in a draft plan; nothing is decided or changed yet
     pending_approval = "pending_approval"
-    approved = "approved"
+    approved = "approved"                  # approved; being executed
     rejected = "rejected"
-    executed = "executed"
-    verified = "verified"
-    failed = "failed"
-    reverted = "reverted"
+    executed = "executed"                  # changed on the target; being verified
+    verified = "verified"                  # verification passed; the change is in effect
+    failed = "failed"                      # execution failed, or verification showed it did not work
+    inconclusive = "inconclusive"          # verification could not tell, or an attempt was interrupted
+    reverted = "reverted"                  # undone by cleanup or a lab reset
+    rolled_back = "rolled_back"            # undone by an explicit rollback, and the restored state was verified
+    rollback_failed = "rollback_failed"    # a rollback was attempted but the restored state was not confirmed
+    cancelled = "cancelled"                # its plan was cancelled before it ran
+    expired = "expired"                    # it waited for approval longer than the policy allows
+    skipped = "skipped"                    # an action it depends on did not succeed
+
+
+# A response whose change may be in effect on the target (it holds its resource lock).
+APPLIED_RESPONSE_STATUSES = (
+    ResponseStatus.executed.value,
+    ResponseStatus.verified.value,
+    ResponseStatus.inconclusive.value,
+    ResponseStatus.rollback_failed.value,
+)
+
+
+class PlanStatus(str, Enum):
+    """A response plan's status, always derived from its actions (app/response/plans.py)."""
+
+    draft = "draft"
+    pending_approval = "pending_approval"
+    in_progress = "in_progress"
+    completed = "completed"                      # every action that ran was verified
+    partially_completed = "partially_completed"  # some verified, some failed / inconclusive / skipped
+    failed = "failed"                            # nothing was verified
+    rejected = "rejected"
+    cancelled = "cancelled"
 
 
 class Role(str, Enum):
@@ -214,6 +243,7 @@ class RiskTrigger(str, Enum):
     new_alert = "new_alert"                    # an alert joined the incident
     response_verified = "response_verified"    # a response was verified as working
     response_reverted = "response_reverted"    # cleanup or a lab reset reverted a response
+    response_rolled_back = "response_rolled_back"  # an explicit, verified rollback undid a response
     manual = "manual"                          # an operator asked for it
     model_changed = "model_changed"            # an admin reassessed open incidents with the current model
     migrated = "migrated"                      # the score from before the history existed (migration 0005)
@@ -274,7 +304,119 @@ class ResponseAction(Base):
     verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     verification_result: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)
 
+    # --- Phase 3: response engine (app/response/) -------------------------------------------
+    plan_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("response_plans.id"), index=True)
+    sequence: Mapped[int] = mapped_column(Integer, default=1)
+    depends_on: Mapped[Optional[list[str]]] = mapped_column(JSON)       # ids of actions that must be verified first
+    stop_on_failure: Mapped[bool] = mapped_column(Boolean, default=True)
+    adapter: Mapped[Optional[str]] = mapped_column(String(40))
+    target_ref: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)  # what it acts on, never a secret
+    resource_key: Mapped[Optional[str]] = mapped_column(String(200))   # the shared setting or object it changes
+    requested_by: Mapped[Optional[str]] = mapped_column(String(64))
+    recommendation_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("response_recommendations.id"))
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(64))
+    impact: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)      # the preview shown before approval
+    impact_fingerprint: Mapped[Optional[str]] = mapped_column(String(64))
+    pre_state: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)   # captured right before execution
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    rolled_back_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    rollback_result: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)
+
     incident: Mapped[Incident] = relationship(back_populates="responses")
+    plan: Mapped[Optional["ResponsePlan"]] = relationship(back_populates="actions")
+    approvals: Mapped[list["ResponseApproval"]] = relationship(
+        back_populates="action", order_by="ResponseApproval.decided_at"
+    )
+    attempts: Mapped[list["ResponseAttempt"]] = relationship(
+        back_populates="action", order_by="ResponseAttempt.started_at"
+    )
+
+
+class ResponsePlan(Base):
+    """The response actions chosen for one incident, run in order."""
+
+    __tablename__ = "response_plans"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id"), index=True)
+    status: Mapped[str] = mapped_column(String(30), default=PlanStatus.draft.value)
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    policy_version: Mapped[Optional[str]] = mapped_column(String(40))
+    risk_score_at_creation: Mapped[Optional[int]] = mapped_column(Integer)
+    risk_level_at_creation: Mapped[Optional[str]] = mapped_column(String(20))
+    cancelled_by: Mapped[Optional[str]] = mapped_column(String(64))
+    cancel_reason: Mapped[Optional[str]] = mapped_column(Text)
+
+    actions: Mapped[list[ResponseAction]] = relationship(back_populates="plan", order_by="ResponseAction.sequence")
+
+
+class ResponseRecommendation(Base):
+    """One recommended action for an incident, with why and what it would do. Never executed by itself."""
+
+    __tablename__ = "response_recommendations"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id"), index=True)
+    action: Mapped[str] = mapped_column(String(40))
+    parameters: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    rule_id: Mapped[str] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    benefit: Mapped[str] = mapped_column(Text)
+    side_effects: Mapped[str] = mapped_column(Text)
+    reversible: Mapped[bool] = mapped_column(Boolean, default=False)
+    requires_approval: Mapped[bool] = mapped_column(Boolean, default=True)
+    blocked_reason: Mapped[Optional[str]] = mapped_column(Text)
+    policy_version: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ResponseApproval(Base):
+    """One decision on one response action: approved, rejected or overridden (an admin's own request)."""
+
+    __tablename__ = "response_approvals"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    action_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("response_actions.id"), index=True)
+    decision: Mapped[str] = mapped_column(String(20))
+    decided_by: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[Optional[str]] = mapped_column(Text)
+    preview_fingerprint: Mapped[Optional[str]] = mapped_column(String(64))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    action: Mapped[ResponseAction] = relationship(back_populates="approvals")
+
+
+class ResponseAttempt(Base):
+    """One execute, verify, rollback or verify_rollback attempt, with what was sent and what came back."""
+
+    __tablename__ = "response_attempts"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    action_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("response_actions.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    actor: Mapped[str] = mapped_column(String(64))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[Optional[str]] = mapped_column(String(20))  # succeeded, failed, passed, inconclusive, interrupted
+    result: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)
+    error: Mapped[Optional[str]] = mapped_column(Text)
+
+    action: Mapped[ResponseAction] = relationship(back_populates="attempts")
+
+
+class ResponseResourceLock(Base):
+    """The response action whose change is in effect on one shared setting or object."""
+
+    __tablename__ = "response_resource_locks"
+
+    resource_key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    action_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("response_actions.id"))
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class TargetStatus(str, Enum):

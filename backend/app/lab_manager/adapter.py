@@ -80,3 +80,8 @@ class LabAdapter(ABC):
     def recreate_service(self, service: str) -> None:
         """Throw one service's container away and create a fresh one."""
         raise LabAdapterError("this lab runtime cannot recreate a service")
+
+    def start_test_container(self, container: str) -> "ContainerInfo":
+        """Start one stopped container, only if it is a test container of this lab
+        (the rollback of stop_container). Raises TargetRefused for any other container."""
+        raise LabAdapterError("this lab runtime cannot start containers")

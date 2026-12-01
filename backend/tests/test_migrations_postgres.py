@@ -161,3 +161,76 @@ def test_0005_keeps_existing_scores_and_starts_their_history(pg):
     with pg.connect() as conn:
         assert conn.execute(text("SELECT risk_score, risk_explanation FROM incidents WHERE id = :id"),
                             {"id": scored}).one() == (40, LEGACY_EXPLANATION)
+
+
+def test_0006_turns_existing_responses_into_one_action_plans(pg):
+    alembic("upgrade", "0005")
+    lab_id, incident_id = uuid.uuid4(), uuid.uuid4()
+    verified, rejected, failed = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    at = datetime(2026, 11, 20, 9, 30, tzinfo=timezone.utc)
+    with pg.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO labs (id, name, target, environment, status, created_at, updated_at) "
+            "VALUES (:id, 'evaluation', 'shopcloud', 'docker', 'running', :at, :at)"), {"id": lab_id, "at": at})
+        conn.execute(text(
+            "INSERT INTO incidents (id, lab_id, title, status, created_at) VALUES (:id, :lab, 'x', 'open', :at)"),
+            {"id": incident_id, "lab": lab_id, "at": at})
+        rows = [
+            (verified, "temporary_rate_limit", '{"max_attempts": 5, "window_seconds": 60}', "verified", "olivia",
+             '{"check": "login_returns_429", "passed": true}'),
+            (rejected, "stop_container", '{"target": "test_container", "container_id": "abc123"}', "rejected", "bob",
+             None),
+            (failed, "temporary_rate_limit", '{"max_attempts": 5, "window_seconds": 60}', "failed", "bob",
+             '{"stage": "execute", "passed": false, "error": "HTTP 403"}'),
+        ]
+        for i, (rid, action, params, status, decider, result) in enumerate(rows):
+            conn.execute(text(
+                "INSERT INTO response_actions (id, incident_id, action, parameters, status, requested_at, decided_at, "
+                "decided_by, executed_at, verified_at, verification_result) VALUES (:id, :inc, :action, "
+                "CAST(:params AS JSON), :status, :at, :at, :decider, :at, :at, CAST(:result AS JSON))"),
+                {"id": rid, "inc": incident_id, "action": action, "params": params, "status": status, "at": at,
+                 "decider": decider, "result": result})
+        conn.execute(text(
+            "INSERT INTO audit_log (timestamp, actor, action, object_type, object_id, detail) "
+            "VALUES (:at, 'otto', 'response.requested', 'response_action', :id, NULL)"), {"at": at, "id": str(verified)})
+
+    alembic("upgrade", "head")
+
+    with pg.connect() as conn:
+        actions = {r.id: r for r in conn.execute(text(
+            "SELECT id, status, plan_id, sequence, adapter, resource_key, requested_by FROM response_actions"))}
+        plans = {r.id: r for r in conn.execute(text("SELECT id, status, created_by, policy_version FROM response_plans"))}
+        approvals = conn.execute(text("SELECT action_id, decision, decided_by, role FROM response_approvals")).all()
+        attempts = conn.execute(text("SELECT action_id, kind, outcome FROM response_attempts")).all()
+        locks = conn.execute(text("SELECT resource_key, action_id FROM response_resource_locks")).all()
+    # Statuses unchanged; one plan each, with a status derived from its action.
+    assert {rid: actions[rid].status for rid in actions} == {verified: "verified", rejected: "rejected", failed: "failed"}
+    assert {actions[rid].status: plans[actions[rid].plan_id].status for rid in actions} == {
+        "verified": "completed", "rejected": "rejected", "failed": "failed"}
+    assert all(p.policy_version == "legacy" for p in plans.values()) and len(plans) == 3
+    assert actions[verified].requested_by == "otto" and actions[rejected].requested_by == "anonymous"
+    assert (actions[verified].adapter, actions[rejected].adapter) == ("shopcloud_rate_limit", "docker_test_container")
+    assert actions[rejected].resource_key == "docker:abc123"
+    assert sorted((a.decision, a.decided_by, a.role) for a in approvals) == [
+        ("approved", "bob", "unknown"), ("approved", "olivia", "unknown"), ("rejected", "bob", "unknown")]
+    assert sorted((a.action_id == failed, a.kind, a.outcome) for a in attempts) == [
+        (False, "verify", "passed"), (True, "execute", "failed")]
+    assert locks == [(f"shopcloud:{lab_id}:rate_limit", verified)]  # only the change still in effect
+
+    # The ORM reads the backfilled rows.
+    from sqlalchemy.orm import Session
+    from app.models import ResponseAction
+
+    with Session(pg) as session:
+        row = session.get(ResponseAction, verified)
+        assert row.plan.status == "completed" and [a.decision for a in row.approvals] == ["approved"]
+
+    alembic("downgrade", "0005")
+    names = set(inspect(pg).get_table_names())
+    assert not names & {"response_plans", "response_approvals", "response_attempts", "response_resource_locks",
+                        "response_recommendations"}
+    assert "plan_id" not in {c["name"] for c in inspect(pg).get_columns("response_actions")}
+    with pg.connect() as conn:
+        kept = dict(conn.execute(text("SELECT id, status FROM response_actions")).all())
+    assert kept == {verified: "verified", rejected: "rejected", failed: "failed"}
+    alembic("upgrade", "head")  # and up again

@@ -113,7 +113,7 @@ Run statuses: `pending`, `running`, `completed`, `incomplete`, `failed`, `cleane
 
 **Incident:** `id`, `lab_id`, `run_id`, `title`, `status` (`open` or `closed`), `created_at`, `correlation_key`, `risk_score` (0–100), `risk_explanation`, `risk_level` (a level name from the risk model, for example `high`; `null` if never scored). All three come from the latest risk assessment (see [Risk](#risk)).
 
-**Timeline entry:** `time`, `type` (one of `scenario_started`, `event`, `alert_fired`, `scenario_finished`, `response_requested`, `response_approved`, `response_rejected`, `response_executed`, `response_verified`, `response_failed`, `response_reverted`, `cleanup`, `incident_closed`), `description`, `evidence` = `{kind, id, href, raw_event_reference, source, rule_id}`, where `kind` is `run`, `event`, `alert`, `response` or `audit` and `href` is the API path of the evidence.
+**Timeline entry:** `time`, `type` (one of `scenario_started`, `event`, `alert_fired`, `scenario_finished`, `response_requested`, `response_approved`, `response_rejected`, `response_executed`, `response_verified`, `response_failed`, `response_reverted`, `response_inconclusive`, `response_rollback_requested`, `response_rolled_back`, `response_rollback_failed`, `response_cancelled`, `response_skipped`, `response_expired`, `cleanup`, `incident_closed`), `description`, `evidence` = `{kind, id, href, raw_event_reference, source, rule_id}`, where `kind` is `run`, `event`, `alert`, `response` or `audit` and `href` is the API path of the evidence.
 
 ## Risk
 
@@ -129,20 +129,22 @@ The risk engine (`app/risk/`, [risk model](risk-model.md)). Reading needs any ro
 
 **Incident risk:** `incident_id`, `score`, `level`, `explanation`, `model_version` (of the latest assessment), `history`: every Assessment, oldest first.
 
-**Assessment:** `id`, `assessed_at`, `trigger` (`new_alert`, `response_verified`, `response_reverted`, `manual`, `model_changed`, `migrated`), `actor`, `score`, `level`, `previous_score`, `model_version` (`legacy` for a score from before migration 0005), `factors` = `[{key, points, value, reason}]`, `explanation`.
+**Assessment:** `id`, `assessed_at`, `trigger` (`new_alert`, `response_verified`, `response_reverted`, `response_rolled_back`, `manual`, `model_changed`, `migrated`), `actor`, `score`, `level`, `previous_score`, `model_version` (`legacy` for a score from before migration 0005), `factors` = `[{key, points, value, reason}]`, `explanation`.
 
 ## Response actions
 
 | Method | Path | Body | Returns | 409 errors |
 |---|---|---|---|---|
 | `POST` | `/incidents/{incident_id}/responses` | none: the action, its parameters and its target come from the scenario | `201` Response with status `pending_approval`. Nothing is changed yet | `incident_closed`, `response_already_open`, `no_response_defined`, `no_scenario_run`, `action_not_supported`, `invalid_response_parameters`, `unknown_target`, `no_lab`, `lab_not_running`, `target_refused` (the container is not the lab's test container), `no_container`, `several_containers`, `container_not_found`, `container_not_running`, `no_lab_adapter` |
-| `POST` | `/responses/{response_id}/approve` | none | `200` Response after executing and verifying: `verified` or `failed` | `response_not_pending`, `response_out_of_date` (the scenario's response changed since the request), `lab_not_running`, `target_refused`, and the request-time checks again |
-| `POST` | `/responses/{response_id}/reject` | none | `200` Response, `rejected`. Nothing is changed | `response_not_pending` |
+| `POST` | `/responses/{response_id}/approve` | optional `{reason}`; query `wait=false` returns once approved | `200` Response after executing and verifying: `verified`, `failed` or `inconclusive` (or `pending_approval` while a second approver is needed) | `response_not_pending`, `approval_expired`, `already_approved`, `response_out_of_date` (the scenario's response, the policy rule or what it acts on changed since the preview), `earlier_action_pending`, `dependency_not_met`, `resource_busy`, `execution_limit`, `lab_not_running`, `target_refused`, `not_authorized`, `capability_missing`, and the request-time checks again. `403 separation_of_duties` when an approver approves their own request |
+| `POST` | `/responses/{response_id}/reject` | optional `{reason}` (required in a multi-action plan) | `200` Response, `rejected`. Nothing is changed | `response_not_pending`; `422 reason_required` |
 | `GET` | `/responses/{response_id}` | | `200` Response | |
 
-**Response:** `id`, `incident_id`, `action`, `parameters`, `status`, `requested_at`, `decided_at`, `decided_by`, `executed_at`, `verified_at`, `verification_result` (what was sent and what came back).
+The response engine adds plans, recommendations, re-verification, rollback and the response list (`GET /responses`): see the [response engine](response-engine.md#api) for every endpoint, role and error. Any body field other than `reason` is ignored.
 
-Response statuses: `pending_approval`, `approved`, `rejected`, `executed`, `verified`, `failed`, `reverted`. Actions: `temporary_rate_limit` and `stop_container`. (`isolate_container` is accepted in a scenario file but gives `action_not_supported`.)
+**Response:** `id`, `incident_id`, `action`, `parameters`, `status`, `requested_at`, `decided_at`, `decided_by`, `executed_at`, `verified_at`, `verification_result` (what was sent and what came back); since 0.6 also `plan_id`, `sequence`, `depends_on`, `adapter`, `target_ref`, `resource_key`, `requested_by`, `impact` (the preview), `impact_fingerprint`, `pre_state`, `expires_at`, `rolled_back_at`, `rollback_result`, `approvals` = `[{decision, decided_by, role, reason, preview_fingerprint, decided_at}]` and `attempts` = `[{kind, actor, started_at, finished_at, outcome, result, error}]`.
+
+Response statuses: `proposed`, `pending_approval`, `approved`, `rejected`, `executed`, `verified`, `failed`, `inconclusive`, `reverted`, `rolled_back`, `rollback_failed`, `cancelled`, `expired`, `skipped` ([meanings](response-engine.md#statuses)). Actions: `temporary_rate_limit` and `stop_container`. (`isolate_container` is accepted in a scenario file but gives `action_not_supported`.)
 
 ## Targets
 

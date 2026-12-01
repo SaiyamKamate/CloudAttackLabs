@@ -16,8 +16,8 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..errors import ApiError
-from ..models import Incident, Lab, LabStatus, ResponseAction, ResponseStatus, RunStatus, ScenarioRun
-from ..response_manager.revert import mark_reverted
+from ..models import APPLIED_RESPONSE_STATUSES, Incident, Lab, LabStatus, ResponseAction, ResponseStatus, RunStatus, ScenarioRun
+from ..response_manager.revert import baseline_checker, mark_reverted
 from .adapter import ContainerStatus, LabAdapter, LabAdapterError
 from .target import TargetClient, TargetError, TargetHealth
 from .target_guard import TargetGuard, TargetUrlCheck
@@ -205,7 +205,7 @@ class LabManager:
             .where(
                 Incident.lab_id == lab.id,
                 ResponseAction.action == "stop_container",
-                ResponseAction.status.in_((ResponseStatus.executed.value, ResponseStatus.verified.value)),
+                ResponseAction.status.in_(APPLIED_RESPONSE_STATUSES),
             )
         ).first()
         return set(self.container_services) if applied is not None else set()
@@ -269,7 +269,10 @@ class LabManager:
                 self._finish(lab, "lab.reset", LabStatus.error, previous, error=str(exc))
                 raise ApiError(502, "lab_reset_failed", str(exc)) from exc
             # The baseline has the rate limit off, so an applied response is now reverted.
-            mark_reverted(self.session, lab_id=lab.id, trigger="lab.reset", actor=self.actor)
+            mark_reverted(
+                self.session, lab_id=lab.id, trigger="lab.reset", actor=self.actor,
+                checker=baseline_checker(client, self.adapter, tuple(self.container_services)),
+            )
             self._finish(lab, "lab.reset", LabStatus.running, previous)
         return lab
 

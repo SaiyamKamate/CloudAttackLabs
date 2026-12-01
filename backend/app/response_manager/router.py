@@ -5,6 +5,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -37,8 +38,17 @@ def get_response_manager(
 ) -> ResponseManager:
     return ResponseManager(
         session, engine, target_clients, adapter=adapter, container_targets=settings.container_targets,
-        settings=settings, client_factory=client_factory, actor=user.username,
+        settings=settings, client_factory=client_factory, actor=user.username, user=user,
     )
+
+
+class Decision(BaseModel):
+    """Optional body of approve and reject: why. Required to reject an action of a multi-action
+    plan, and when an admin approves their own request (an override), it is recorded as given.
+    Any other field is ignored: nothing in a body can choose an action, a parameter or a target."""
+
+    model_config = ConfigDict(extra="ignore")
+    reason: Optional[str] = Field(default=None, max_length=500)
 
 
 # These endpoints declare no request body on purpose: the action, its parameters
@@ -49,13 +59,20 @@ def request_response(incident_id: UUID, manager: ResponseManager = Depends(get_r
 
 
 @router.post("/responses/{response_id}/approve", response_model=ResponseOut, dependencies=[Depends(require_approver)])
-def approve_response(response_id: UUID, manager: ResponseManager = Depends(get_response_manager)):
-    return manager.approve(response_id)
+def approve_response(
+    response_id: UUID,
+    body: Optional[Decision] = None,
+    wait: bool = Query(default=True, description="false: return once approved; execution continues in the background"),
+    manager: ResponseManager = Depends(get_response_manager),
+):
+    return manager.approve(response_id, reason=body.reason if body else None, wait=wait)
 
 
 @router.post("/responses/{response_id}/reject", response_model=ResponseOut, dependencies=[Depends(require_approver)])
-def reject_response(response_id: UUID, manager: ResponseManager = Depends(get_response_manager)):
-    return manager.reject(response_id)
+def reject_response(
+    response_id: UUID, body: Optional[Decision] = None, manager: ResponseManager = Depends(get_response_manager),
+):
+    return manager.reject(response_id, reason=body.reason if body else None)
 
 
 @router.get("/responses/{response_id}", response_model=ResponseOut)

@@ -1,0 +1,47 @@
+# CloudAttackLab response policy (docs/response-engine.md).
+#
+# Approval rules, execution limits and the recommendation rules. Validated
+# strictly when the backend starts: an invalid file stops the start-up with the
+# reason. The file is built into the backend image: after a change, raise
+# `version` and rebuild the backend (docker compose up -d --build backend).
+#
+# Nothing here can switch approval off: every action needs at least one approval.
+version: "1.0"
+
+approval:
+  # Applies to every action.
+  default:
+    approvals_required: 1          # distinct people who must approve (1 or 2)
+    separation_of_duties: false    # the requester may not approve their own request
+    expires_after_minutes: 30      # a request not approved in time expires
+  # Applies on top of the default to actions marked disruptive in the catalog
+  # (both current actions are: they can block real users or stop a workload).
+  disruptive:
+    separation_of_duties: true
+  # An admin may approve their own request where separation of duties applies:
+  # recorded as an override, with a reason, and audited (response.approval_overridden).
+  admin_override: true
+
+limits:
+  # Actions executed on one incident in the last hour (rollbacks not counted).
+  max_executions_per_incident_per_hour: 5
+
+# Rules that recommend actions, besides the incident scenario's own `response`
+# section (always recommended first, priority 100). A rule matches an incident
+# when one of its alerts was raised by one of `rule_ids` and its risk level is at
+# least `min_risk_level`. Parameters are checked by the action catalog.
+recommendations:
+  - id: brute_force_rate_limit
+    rule_ids: [repeated_failed_logins]
+    min_risk_level: medium
+    action: temporary_rate_limit
+    parameters: {max_attempts: 5, window_seconds: 60}
+    priority: 50
+    reason: "Repeated failed logins from one source: a login rate limit slows password guessing."
+  - id: suspicious_process_stop
+    rule_ids: [suspicious_container_process]
+    min_risk_level: low
+    action: stop_container
+    parameters: {}
+    priority: 50
+    reason: "A suspicious process ran in the test container: stopping the container stops the process."

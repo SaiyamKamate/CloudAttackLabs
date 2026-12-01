@@ -65,6 +65,7 @@ Every assessment is a row in `incident_risk_assessments`, with its time, trigger
 | `new_alert` | An alert joins the incident (detection at the end of a run) | `system` |
 | `response_verified` | A response is verified as working | the approver |
 | `response_reverted` | Cleanup or a lab reset reverts a response | whoever ran it |
+| `response_rolled_back` | An explicit rollback is verified ([response engine](response-engine.md#verification-rollback-cleanup)) | the approver who rolled it back |
 | `manual` | An operator clicks **Reassess** on the incident | that operator |
 | `model_changed` | An admin reassesses open incidents | that admin |
 | `migrated` | The score an incident had before migration 0005 | `migration` |

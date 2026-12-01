@@ -30,6 +30,13 @@ RESPONSE_STEPS = {
     "response.verified": "response_verified",
     "response.failed": "response_failed",
     "response.reverted": "response_reverted",
+    "response.verification_inconclusive": "response_inconclusive",
+    "response.rollback_requested": "response_rollback_requested",
+    "response.rolled_back": "response_rolled_back",
+    "response.rollback_failed": "response_rollback_failed",
+    "response.cancelled": "response_cancelled",
+    "response.skipped": "response_skipped",
+    "response.approval_expired": "response_expired",
 }
 RUN_STEPS = {"run.finish": "scenario_finished", "run.failure": "scenario_finished", "cleanup": "cleanup"}
 
@@ -173,6 +180,9 @@ def _response_text(row: AuditLog) -> str:
     if row.action == "response.requested":
         return f"Response {action} requested; waiting for approval. Nothing was changed on the target."
     if row.action == "response.approved":
+        if detail.get("decision") == "overridden":
+            return (f"Response {action} approved by {detail.get('decided_by', row.actor)} as an override of "
+                    f"separation of duties (they requested it). Reason: {detail.get('reason') or 'none given'}.")
         return f"Response {action} approved by {detail.get('decided_by', row.actor)}."
     if row.action == "response.rejected":
         return f"Response {action} rejected by {detail.get('decided_by', row.actor)}. The target was not changed."
@@ -187,7 +197,29 @@ def _response_text(row: AuditLog) -> str:
                 "follow-up logins were blocked with 429."
             )
         return f"Response {action} {word}" + (f": {detail['error']}" if detail.get("error") else ".")
-    return f"Response {action} reverted by {detail.get('trigger', 'cleanup')}; the target is back at its baseline."
+    if row.action == "response.verification_inconclusive":
+        reason = detail.get("reason") or detail.get("error") or "the check could not tell"
+        return f"Response {action} executed, but verification was inconclusive ({reason}). Risk is not lowered."
+    if row.action == "response.rollback_requested":
+        return f"Rollback of {action} requested by {row.actor}. Reason: {detail.get('reason')}."
+    if row.action == "response.rolled_back":
+        return f"Response {action} rolled back by {row.actor}; the restored state was verified."
+    if row.action == "response.rollback_failed":
+        return (f"Rollback of {action} failed or could not be confirmed"
+                + (f": {detail['error']}" if detail.get("error") else "") + ". The change may still be in effect.")
+    if row.action == "response.cancelled":
+        return f"Response {action} cancelled before it ran" + (f": {detail['reason']}" if detail.get("reason") else ".")
+    if row.action == "response.skipped":
+        return f"Response {action} skipped: an earlier action of the plan ended {detail.get('because_status')}."
+    if row.action == "response.approval_expired":
+        return f"Response {action} expired: it was not approved in time. Nothing was changed."
+    check = detail.get("check") or {}
+    checked = ""
+    if isinstance(check, dict) and check.get("outcome"):
+        checked = {"passed": " The baseline was verified.", "failed": " The baseline check failed.",
+                   "inconclusive": " The baseline could not be checked."}.get(check["outcome"], "")
+    return (f"Response {action} reverted by {detail.get('trigger', 'cleanup')}; "
+            f"the target is back at its baseline.{checked}")
 
 
 def _run_text(row: AuditLog) -> str:

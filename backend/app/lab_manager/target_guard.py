@@ -243,3 +243,7 @@ class GuardedTargetClient:
     def set_rate_limit(self, enabled: bool, max_attempts=None, window_seconds=None):
         self._require()
         return self._inner.set_rate_limit(enabled, max_attempts, window_seconds)
+
+    def get_rate_limit(self):
+        self._require()
+        return self._inner.get_rate_limit()

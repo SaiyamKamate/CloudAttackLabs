@@ -113,8 +113,24 @@ export const api = {
   reassessIncidentRisk: (incidentId) => request(`/incidents/${incidentId}/risk/reassess`, { method: 'POST' }),
   reassessOpenIncidents: () => request('/risk/reassess', { method: 'POST' }),
   requestResponse: (incidentId) => request(`/incidents/${incidentId}/responses`, { method: 'POST' }),
-  approveResponse: (responseId) => request(`/responses/${responseId}/approve`, { method: 'POST' }),
-  rejectResponse: (responseId) => request(`/responses/${responseId}/reject`, { method: 'POST' }),
+  approveResponse: (responseId, reason) => request(`/responses/${responseId}/approve`, withReason(reason)),
+  rejectResponse: (responseId, reason) => request(`/responses/${responseId}/reject`, withReason(reason)),
+  // Response engine (Phase 3): list, recommendations, plans, re-verify, rollback, policy.
+  listResponses: (params = {}) => request('/responses' + query(params)),
+  getRecommendations: (incidentId) => request(`/incidents/${incidentId}/recommendations`),
+  generateRecommendations: (incidentId) => request(`/incidents/${incidentId}/recommendations`, { method: 'POST' }),
+  listIncidentPlans: (incidentId) => request(`/incidents/${incidentId}/plans`),
+  createPlan: (incidentId, recommendationIds) => request(`/incidents/${incidentId}/plans`, {
+    method: 'POST', body: { recommendation_ids: recommendationIds },
+  }),
+  getPlan: (planId) => request(`/plans/${planId}`),
+  submitPlan: (planId) => request(`/plans/${planId}/submit`, { method: 'POST' }),
+  approvePlan: (planId, reason) => request(`/plans/${planId}/approve`, withReason(reason)),
+  rejectPlan: (planId, reason) => request(`/plans/${planId}/reject`, withReason(reason)),
+  cancelPlan: (planId, reason) => request(`/plans/${planId}/cancel`, withReason(reason)),
+  reverifyResponse: (responseId) => request(`/responses/${responseId}/reverify`, { method: 'POST' }),
+  rollbackResponse: (responseId, reason) => request(`/responses/${responseId}/rollback`, withReason(reason)),
+  getResponsePolicy: () => request('/response/policy'),
   getResponse: (responseId) => request(`/responses/${responseId}`),
 
   // Audit
@@ -133,6 +149,11 @@ export const api = {
   authorizeTarget: (targetId, body) => request(`/targets/${targetId}/authorizations`, { method: 'POST', body }),
   revokeAuthorization: (targetId, authorizationId) =>
     request(`/targets/${targetId}/authorizations/${authorizationId}/revoke`, { method: 'POST' }),
+}
+
+// A POST whose only body is an optional reason (approve, reject, cancel, rollback).
+function withReason(reason) {
+  return { method: 'POST', body: reason ? { reason } : undefined }  // request() encodes it
 }
 
 function query(params) {
