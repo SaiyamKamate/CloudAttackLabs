@@ -223,6 +223,48 @@ def test_a_name_typed_into_a_failed_login_is_never_used(client, d2, db):
     assert refused.status_code == 409 and refused.json()["error"] == "no_account"
 
 
+# ======================================================================= the plan workflow (dashboard path)
+def test_the_recommendation_becomes_a_plan_approved_by_a_second_person(client, app, d2, target, db):
+    """M2 finding: a plan built from an evidence-bound recommendation was refused (the stored
+    account was re-validated as if it were a parameter). The workflow now runs end to end."""
+    from conftest import as_user
+
+    as_user(app, role="approver", username="anna")
+    recs = client.post(f"{API}/incidents/{d2['incident_id']}/recommendations").json()
+    rec = next(r for r in recs if r["action"] == "suspend_test_account")
+    assert rec["parameters"] == {"username": "lab_restricted"} and rec["blocked_reason"] is None
+    created = client.post(f"{API}/incidents/{d2['incident_id']}/plans", json={"recommendation_ids": [rec["id"]]})
+    assert created.status_code == 201, created.text
+    plan = created.json()
+    assert plan["actions"][0]["parameters"] == {"username": "lab_restricted"}
+    submitted = client.post(f"{API}/plans/{plan['id']}/submit").json()
+    assert submitted["status"] == "pending_approval" and target.account_calls == []
+
+    own = client.post(f"{API}/plans/{plan['id']}/approve", json={"reason": "mine"})
+    assert own.status_code == 403 and own.json()["error"] == "separation_of_duties"
+    assert target.account_calls == []
+
+    as_user(app, role="approver", username="bob")
+    done = client.post(f"{API}/plans/{plan['id']}/approve", json={"reason": "go"}).json()
+    assert done["status"] == "completed" and done["actions"][0]["status"] == "verified"
+    assert target.account_calls == [("lab_restricted", True)]
+    row = db.scalars(select(AuditLog).where(AuditLog.action == "response.approved")).one()
+    assert row.actor == "bob"
+
+
+def test_a_plan_is_refused_when_the_evidence_changed_after_the_recommendation(client, d2, db):
+    rec = next(r for r in client.post(f"{API}/incidents/{d2['incident_id']}/recommendations").json()
+               if r["action"] == "suspend_test_account")
+    # The evidence now names another account: the recommendation no longer describes the incident.
+    incident = db.get(Incident, uuid.UUID(d2["incident_id"]))
+    for event in incident.alerts[0].events:
+        event.username = "lab_user"
+    db.commit()
+    stale = client.post(f"{API}/incidents/{d2['incident_id']}/plans", json={"recommendation_ids": [rec["id"]]})
+    assert stale.status_code == 409 and stale.json()["error"] == "recommendation_out_of_date"
+    assert db.scalars(select(ResponseAction).where(ResponseAction.incident_id == incident.id)).first() is None
+
+
 # ======================================================================= registered targets
 def test_a_registered_shopcloud_needs_the_account_control_feature():
     connector = get_connector("shopcloud")

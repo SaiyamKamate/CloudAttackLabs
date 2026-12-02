@@ -1,0 +1,950 @@
+{
+  "demonstration": "local unauthorized resource access",
+  "executed_at": "2026-12-02T16:35:48+00:00",
+  "lab": "evaluation",
+  "target": "bundled lab ShopCloud (http://127.0.0.1:8081)",
+  "users": {
+    "requester": "demo-operator",
+    "approver": "demo-approver"
+  },
+  "run": {
+    "id": "871c7833-467c-47db-b886-3ed125029421",
+    "scenario_id": "unauthorized_resource_access",
+    "scenario_version": "1.0.0",
+    "status": "completed",
+    "started_at": "2026-12-02T16:35:48.376704Z",
+    "finished_at": "2026-12-02T16:35:55.913029Z",
+    "summary": {
+      "scenario": "unauthorized_resource_access",
+      "target": "http://127.0.0.1:8081",
+      "username": "lab_restricted",
+      "resource": "GET /api/orders",
+      "attempts_sent": 8,
+      "denied_403": 8,
+      "other": 0,
+      "granted_200": 0,
+      "errors": 0,
+      "access_control_failed": false,
+      "login_status": 200,
+      "verification": {
+        "check": "access_remains_denied",
+        "passed": true,
+        "still_denied": true,
+        "sent": {
+          "request": "GET /api/orders",
+          "username": "lab_restricted"
+        },
+        "received": {
+          "login_status": 200,
+          "status": 403
+        },
+        "error": null
+      }
+    },
+    "error": null
+  },
+  "events": {
+    "count": 9,
+    "by_type": {
+      "authentication_success": 1,
+      "authorization_denied": 8
+    },
+    "alert_evidence_raw_event_names": {
+      "access_denied": 8
+    },
+    "alert_evidence_http_statuses": {
+      "403": 8
+    },
+    "alert_evidence_sample": {
+      "event_id": "cce4d61d-0351-44ba-a714-7e48857c4c49",
+      "timestamp": "2026-12-02T16:35:48.615000Z",
+      "source": "application",
+      "event_type": "authorization_denied",
+      "severity": "low",
+      "source_ip": "172.22.0.1",
+      "username": "lab_restricted",
+      "resource": "shopcloud",
+      "message": "Role is not allowed to read orders",
+      "raw_event_reference": "docker:shopcloud:bbfd72df-1831-4eb8-8505-dad4c29e941d",
+      "schema_version": "1.1",
+      "raw": {
+        "timestamp": "2026-12-02T16:35:48.615Z",
+        "service": "shopcloud",
+        "level": "warning",
+        "event": "access_denied",
+        "request_id": "bbfd72df-1831-4eb8-8505-dad4c29e941d",
+        "source_ip": "172.22.0.1",
+        "method": "GET",
+        "path": "/api/orders",
+        "status": 403,
+        "username": "lab_restricted",
+        "message": "Role is not allowed to read orders"
+      }
+    },
+    "alert_evidence_usernames": [
+      "lab_restricted"
+    ]
+  },
+  "alerts": [
+    {
+      "id": "363ccf73-4e53-428d-87cb-1541396c60bb",
+      "rule_id": "repeated_access_denied",
+      "severity": "medium",
+      "title": "Repeated access denied for one user (username=lab_restricted, raw.path=/api/orders)",
+      "description": "8 authorization_denied events from username=lab_restricted, raw.path=/api/orders within 7s (threshold 5 in 60s).",
+      "event_count": 8,
+      "first_event_at": "2026-12-02T16:35:48.615000Z",
+      "last_event_at": "2026-12-02T16:35:55.698000Z",
+      "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c"
+    }
+  ],
+  "incident": {
+    "id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+    "title": "Unauthorized Resource Access (unauthorized_resource_access): source 172.22.0.1",
+    "status": "open",
+    "risk_score": 46,
+    "risk_level": "medium",
+    "risk_explanation": "Risk score: 46 out of 100.\nLevel: medium.\n+40: the highest alert severity is medium.\n+6: 3 event(s) over the detection threshold of 5 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of the bundled lab is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk.",
+    "correlation_key": "run:871c7833-467c-47db-b886-3ed125029421|resource:shopcloud|ip:172.22.0.1",
+    "created_at": "2026-12-02T16:35:55.835090Z"
+  },
+  "risk_history": {
+    "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+    "score": 46,
+    "level": "medium",
+    "explanation": "Risk score: 46 out of 100.\nLevel: medium.\n+40: the highest alert severity is medium.\n+6: 3 event(s) over the detection threshold of 5 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of the bundled lab is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk.",
+    "model_version": "2.0",
+    "history": [
+      {
+        "id": "d86acee0-238e-4d55-8418-649499b7bef4",
+        "assessed_at": "2026-12-02T16:35:55.837435Z",
+        "trigger": "new_alert",
+        "actor": "system",
+        "score": 46,
+        "level": "medium",
+        "previous_score": null,
+        "model_version": "2.0",
+        "factors": [
+          {
+            "key": "severity",
+            "points": 40,
+            "value": "medium",
+            "reason": "the highest alert severity is medium"
+          },
+          {
+            "key": "volume",
+            "points": 6,
+            "value": 3,
+            "reason": "3 event(s) over the detection threshold of 5 (2 points each, at most 20)"
+          },
+          {
+            "key": "correlated_alerts",
+            "points": 0,
+            "value": 0,
+            "reason": "0 additional correlated alert(s) (5 points each, at most 15)"
+          },
+          {
+            "key": "asset_criticality",
+            "points": 0,
+            "value": "medium",
+            "reason": "the asset criticality of the bundled lab is medium"
+          },
+          {
+            "key": "ongoing_activity",
+            "points": 0,
+            "value": 0,
+            "reason": "no event arrived after the incident was opened within the last 15 minutes"
+          }
+        ],
+        "explanation": "Risk score: 46 out of 100.\nLevel: medium.\n+40: the highest alert severity is medium.\n+6: 3 event(s) over the detection threshold of 5 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of the bundled lab is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk."
+      }
+    ]
+  },
+  "affected_account": "lab_restricted",
+  "recommendations": [
+    {
+      "id": "9f2db641-d36d-414d-8012-b8c465505e66",
+      "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+      "action": "suspend_test_account",
+      "parameters": {
+        "username": "lab_restricted"
+      },
+      "priority": 100,
+      "rule_id": "scenario_response",
+      "reason": "The scenario 'unauthorized_resource_access' defines this response. Context: risk 46 (medium), highest severity medium.",
+      "evidence": {
+        "alert_ids": [
+          "363ccf73-4e53-428d-87cb-1541396c60bb"
+        ],
+        "rule_ids": [
+          "repeated_access_denied"
+        ],
+        "event_count": 8,
+        "source_ips": [
+          "172.22.0.1"
+        ],
+        "usernames": [
+          "lab_restricted"
+        ],
+        "containers": [
+          "9aba140479d5"
+        ],
+        "confidence": "not available (alerts gain a confidence in Phase 4)"
+      },
+      "benefit": "The test account named in the incident's evidence can no longer log in, and every session it holds is revoked, so its requests for resources it may not read stop.",
+      "side_effects": "Anyone using that lab test account is logged out and refused until the account is enabled again (rollback) or the target is reset (cleanup or lab reset). Verification sends one deliberately wrong login for the account, which must be refused as suspended.",
+      "reversible": true,
+      "requires_approval": true,
+      "blocked_reason": null,
+      "policy_version": "1.0",
+      "created_at": "2026-12-02T16:35:56.694427Z"
+    }
+  ],
+  "plan_submitted": {
+    "id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+    "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+    "status": "pending_approval",
+    "created_by": "demo-operator",
+    "created_at": "2026-12-02T16:35:56.776203Z",
+    "updated_at": "2026-12-02T16:35:56.842770Z",
+    "policy_version": "1.0",
+    "risk_score_at_creation": 46,
+    "risk_level_at_creation": "medium",
+    "cancelled_by": null,
+    "cancel_reason": null,
+    "actions": [
+      {
+        "id": "956d155b-c734-44b0-a001-7b459d9da559",
+        "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+        "action": "suspend_test_account",
+        "parameters": {
+          "username": "lab_restricted"
+        },
+        "status": "pending_approval",
+        "requested_at": "2026-12-02T16:35:56.840264Z",
+        "decided_at": null,
+        "decided_by": null,
+        "executed_at": null,
+        "verified_at": null,
+        "verification_result": null,
+        "plan_id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+        "sequence": 1,
+        "depends_on": null,
+        "adapter": "shopcloud_account",
+        "target_ref": {
+          "lab_id": "4d67393f-c674-443f-b1ba-dee973e1c32f",
+          "lab": "evaluation",
+          "target": "shopcloud",
+          "registered": false,
+          "account": "lab_restricted"
+        },
+        "resource_key": "shopcloud:4d67393f-c674-443f-b1ba-dee973e1c32f:account:lab_restricted",
+        "requested_by": "demo-operator",
+        "impact": {
+          "source": {
+            "kind": "scenario",
+            "rule_id": "scenario_response",
+            "scenario_id": "unauthorized_resource_access"
+          },
+          "title": "Suspend the probing test account",
+          "resource": "test account 'lab_restricted' on ShopCloud of lab 'shopcloud' (lab evaluation)",
+          "current_state": "enabled, 3 active session(s)",
+          "change": "suspend 'lab_restricted': every login is refused and every session it holds is revoked",
+          "request": "POST /lab/accounts/lab_restricted/disable",
+          "security_benefit": "The test account named in the incident's evidence can no longer log in, and every session it holds is revoked, so its requests for resources it may not read stop.",
+          "operational_impact": "Anyone using that lab test account is logged out and refused until the account is enabled again (rollback) or the target is reset (cleanup or lab reset). Verification sends one deliberately wrong login for the account, which must be refused as suspended.",
+          "reversible": true,
+          "rollback": "Restores the state captured just before execution, then verifies it.",
+          "required_permissions": "The lab control token from .env.",
+          "prerequisites": "The lab (or registered target) is running and verified; the account is the one lab test account named in the evidence, and no other response holds it.",
+          "verification": "login_refused_account_disabled",
+          "approval": {
+            "approvals_required": 1,
+            "separation_of_duties": true,
+            "expires_after_minutes": 30
+          },
+          "disruptive": true
+        },
+        "impact_fingerprint": "aaa91e2c7fb3d865501027c6c7e4fe030e0ad1bf63f9e0919381d829960d146d",
+        "pre_state": null,
+        "expires_at": "2026-12-02T17:05:56.840264Z",
+        "rolled_back_at": null,
+        "rollback_result": null,
+        "approvals": [],
+        "attempts": []
+      }
+    ]
+  },
+  "self_approval_attempt": {
+    "by": "demo-operator",
+    "status_code": 403,
+    "body": {
+      "error": "forbidden",
+      "detail": "This needs the 'approver' role; you are 'operator'."
+    }
+  },
+  "plan_approved": {
+    "id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+    "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+    "status": "completed",
+    "created_by": "demo-operator",
+    "created_at": "2026-12-02T16:35:56.776203Z",
+    "updated_at": "2026-12-02T16:35:57.545694Z",
+    "policy_version": "1.0",
+    "risk_score_at_creation": 46,
+    "risk_level_at_creation": "medium",
+    "cancelled_by": null,
+    "cancel_reason": null,
+    "actions": [
+      {
+        "id": "956d155b-c734-44b0-a001-7b459d9da559",
+        "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+        "action": "suspend_test_account",
+        "parameters": {
+          "username": "lab_restricted"
+        },
+        "status": "verified",
+        "requested_at": "2026-12-02T16:35:56.840264Z",
+        "decided_at": "2026-12-02T16:35:57.436807Z",
+        "decided_by": "demo-approver",
+        "executed_at": "2026-12-02T16:35:57.497063Z",
+        "verified_at": "2026-12-02T16:35:57.542851Z",
+        "verification_result": {
+          "check": "login_refused_account_disabled",
+          "passed": true,
+          "sent": {
+            "requests": [
+              "GET /lab/accounts/lab_restricted",
+              "POST /api/login"
+            ],
+            "username": "lab_restricted",
+            "password": "deliberately wrong (never a real one)"
+          },
+          "received": {
+            "account": {
+              "username": "lab_restricted",
+              "disabled": true,
+              "active_sessions": 0
+            },
+            "login_status": 403,
+            "expected_login_status": 403
+          }
+        },
+        "plan_id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+        "sequence": 1,
+        "depends_on": null,
+        "adapter": "shopcloud_account",
+        "target_ref": {
+          "lab_id": "4d67393f-c674-443f-b1ba-dee973e1c32f",
+          "lab": "evaluation",
+          "target": "shopcloud",
+          "registered": false,
+          "account": "lab_restricted"
+        },
+        "resource_key": "shopcloud:4d67393f-c674-443f-b1ba-dee973e1c32f:account:lab_restricted",
+        "requested_by": "demo-operator",
+        "impact": {
+          "source": {
+            "kind": "scenario",
+            "rule_id": "scenario_response",
+            "scenario_id": "unauthorized_resource_access"
+          },
+          "title": "Suspend the probing test account",
+          "resource": "test account 'lab_restricted' on ShopCloud of lab 'shopcloud' (lab evaluation)",
+          "current_state": "enabled, 3 active session(s)",
+          "change": "suspend 'lab_restricted': every login is refused and every session it holds is revoked",
+          "request": "POST /lab/accounts/lab_restricted/disable",
+          "security_benefit": "The test account named in the incident's evidence can no longer log in, and every session it holds is revoked, so its requests for resources it may not read stop.",
+          "operational_impact": "Anyone using that lab test account is logged out and refused until the account is enabled again (rollback) or the target is reset (cleanup or lab reset). Verification sends one deliberately wrong login for the account, which must be refused as suspended.",
+          "reversible": true,
+          "rollback": "Restores the state captured just before execution, then verifies it.",
+          "required_permissions": "The lab control token from .env.",
+          "prerequisites": "The lab (or registered target) is running and verified; the account is the one lab test account named in the evidence, and no other response holds it.",
+          "verification": "login_refused_account_disabled",
+          "approval": {
+            "approvals_required": 1,
+            "separation_of_duties": true,
+            "expires_after_minutes": 30
+          },
+          "disruptive": true
+        },
+        "impact_fingerprint": "aaa91e2c7fb3d865501027c6c7e4fe030e0ad1bf63f9e0919381d829960d146d",
+        "pre_state": {
+          "account": {
+            "username": "lab_restricted",
+            "disabled": false,
+            "active_sessions": 4
+          }
+        },
+        "expires_at": "2026-12-02T17:05:56.840264Z",
+        "rolled_back_at": null,
+        "rollback_result": null,
+        "approvals": [
+          {
+            "decision": "approved",
+            "decided_by": "demo-approver",
+            "role": "approver",
+            "reason": "Demo 2: approved suspension of the probing test account",
+            "preview_fingerprint": "aaa91e2c7fb3d865501027c6c7e4fe030e0ad1bf63f9e0919381d829960d146d",
+            "decided_at": "2026-12-02T16:35:57.436807Z"
+          }
+        ],
+        "attempts": [
+          {
+            "kind": "execute",
+            "actor": "demo-approver",
+            "started_at": "2026-12-02T16:35:57.464430Z",
+            "finished_at": "2026-12-02T16:35:57.491516Z",
+            "outcome": "succeeded",
+            "result": {
+              "request": "POST /lab/accounts/lab_restricted/disable",
+              "sent": {
+                "username": "lab_restricted"
+              },
+              "target_saved": {
+                "username": "lab_restricted",
+                "disabled": true,
+                "active_sessions": 0,
+                "sessions_revoked": 4
+              }
+            },
+            "error": null
+          },
+          {
+            "kind": "verify",
+            "actor": "demo-approver",
+            "started_at": "2026-12-02T16:35:57.503870Z",
+            "finished_at": "2026-12-02T16:35:57.538869Z",
+            "outcome": "passed",
+            "result": {
+              "check": "login_refused_account_disabled",
+              "passed": true,
+              "sent": {
+                "requests": [
+                  "GET /lab/accounts/lab_restricted",
+                  "POST /api/login"
+                ],
+                "username": "lab_restricted",
+                "password": "deliberately wrong (never a real one)"
+              },
+              "received": {
+                "account": {
+                  "username": "lab_restricted",
+                  "disabled": true,
+                  "active_sessions": 0
+                },
+                "login_status": 403,
+                "expected_login_status": 403
+              }
+            },
+            "error": null
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "id": "956d155b-c734-44b0-a001-7b459d9da559",
+    "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+    "action": "suspend_test_account",
+    "parameters": {
+      "username": "lab_restricted"
+    },
+    "status": "verified",
+    "requested_at": "2026-12-02T16:35:56.840264Z",
+    "decided_at": "2026-12-02T16:35:57.436807Z",
+    "decided_by": "demo-approver",
+    "executed_at": "2026-12-02T16:35:57.497063Z",
+    "verified_at": "2026-12-02T16:35:57.542851Z",
+    "verification_result": {
+      "check": "login_refused_account_disabled",
+      "passed": true,
+      "sent": {
+        "requests": [
+          "GET /lab/accounts/lab_restricted",
+          "POST /api/login"
+        ],
+        "username": "lab_restricted",
+        "password": "deliberately wrong (never a real one)"
+      },
+      "received": {
+        "account": {
+          "username": "lab_restricted",
+          "disabled": true,
+          "active_sessions": 0
+        },
+        "login_status": 403,
+        "expected_login_status": 403
+      }
+    },
+    "plan_id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+    "sequence": 1,
+    "depends_on": null,
+    "adapter": "shopcloud_account",
+    "target_ref": {
+      "lab_id": "4d67393f-c674-443f-b1ba-dee973e1c32f",
+      "lab": "evaluation",
+      "target": "shopcloud",
+      "registered": false,
+      "account": "lab_restricted"
+    },
+    "resource_key": "shopcloud:4d67393f-c674-443f-b1ba-dee973e1c32f:account:lab_restricted",
+    "requested_by": "demo-operator",
+    "impact": {
+      "source": {
+        "kind": "scenario",
+        "rule_id": "scenario_response",
+        "scenario_id": "unauthorized_resource_access"
+      },
+      "title": "Suspend the probing test account",
+      "resource": "test account 'lab_restricted' on ShopCloud of lab 'shopcloud' (lab evaluation)",
+      "current_state": "enabled, 3 active session(s)",
+      "change": "suspend 'lab_restricted': every login is refused and every session it holds is revoked",
+      "request": "POST /lab/accounts/lab_restricted/disable",
+      "security_benefit": "The test account named in the incident's evidence can no longer log in, and every session it holds is revoked, so its requests for resources it may not read stop.",
+      "operational_impact": "Anyone using that lab test account is logged out and refused until the account is enabled again (rollback) or the target is reset (cleanup or lab reset). Verification sends one deliberately wrong login for the account, which must be refused as suspended.",
+      "reversible": true,
+      "rollback": "Restores the state captured just before execution, then verifies it.",
+      "required_permissions": "The lab control token from .env.",
+      "prerequisites": "The lab (or registered target) is running and verified; the account is the one lab test account named in the evidence, and no other response holds it.",
+      "verification": "login_refused_account_disabled",
+      "approval": {
+        "approvals_required": 1,
+        "separation_of_duties": true,
+        "expires_after_minutes": 30
+      },
+      "disruptive": true
+    },
+    "impact_fingerprint": "aaa91e2c7fb3d865501027c6c7e4fe030e0ad1bf63f9e0919381d829960d146d",
+    "pre_state": {
+      "account": {
+        "username": "lab_restricted",
+        "disabled": false,
+        "active_sessions": 4
+      }
+    },
+    "expires_at": "2026-12-02T17:05:56.840264Z",
+    "rolled_back_at": null,
+    "rollback_result": null,
+    "approvals": [
+      {
+        "decision": "approved",
+        "decided_by": "demo-approver",
+        "role": "approver",
+        "reason": "Demo 2: approved suspension of the probing test account",
+        "preview_fingerprint": "aaa91e2c7fb3d865501027c6c7e4fe030e0ad1bf63f9e0919381d829960d146d",
+        "decided_at": "2026-12-02T16:35:57.436807Z"
+      }
+    ],
+    "attempts": [
+      {
+        "kind": "execute",
+        "actor": "demo-approver",
+        "started_at": "2026-12-02T16:35:57.464430Z",
+        "finished_at": "2026-12-02T16:35:57.491516Z",
+        "outcome": "succeeded",
+        "result": {
+          "request": "POST /lab/accounts/lab_restricted/disable",
+          "sent": {
+            "username": "lab_restricted"
+          },
+          "target_saved": {
+            "username": "lab_restricted",
+            "disabled": true,
+            "active_sessions": 0,
+            "sessions_revoked": 4
+          }
+        },
+        "error": null
+      },
+      {
+        "kind": "verify",
+        "actor": "demo-approver",
+        "started_at": "2026-12-02T16:35:57.503870Z",
+        "finished_at": "2026-12-02T16:35:57.538869Z",
+        "outcome": "passed",
+        "result": {
+          "check": "login_refused_account_disabled",
+          "passed": true,
+          "sent": {
+            "requests": [
+              "GET /lab/accounts/lab_restricted",
+              "POST /api/login"
+            ],
+            "username": "lab_restricted",
+            "password": "deliberately wrong (never a real one)"
+          },
+          "received": {
+            "account": {
+              "username": "lab_restricted",
+              "disabled": true,
+              "active_sessions": 0
+            },
+            "login_status": 403,
+            "expected_login_status": 403
+          }
+        },
+        "error": null
+      }
+    ]
+  },
+  "independent_checks": {
+    "session_before_suspension": {
+      "GET /api/orders": 403
+    },
+    "same_session_after_suspension": {
+      "GET /api/orders": 401
+    },
+    "wrong_login_while_suspended": {
+      "status": 403,
+      "body": {
+        "error": "account_disabled"
+      }
+    },
+    "wrong_login_after_rollback": {
+      "status": 401,
+      "body": {
+        "error": "invalid_credentials"
+      }
+    }
+  },
+  "rollback": {
+    "id": "956d155b-c734-44b0-a001-7b459d9da559",
+    "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+    "action": "suspend_test_account",
+    "parameters": {
+      "username": "lab_restricted"
+    },
+    "status": "rolled_back",
+    "requested_at": "2026-12-02T16:35:56.840264Z",
+    "decided_at": "2026-12-02T16:35:57.436807Z",
+    "decided_by": "demo-approver",
+    "executed_at": "2026-12-02T16:35:57.497063Z",
+    "verified_at": "2026-12-02T16:35:57.542851Z",
+    "verification_result": {
+      "check": "login_refused_account_disabled",
+      "passed": true,
+      "sent": {
+        "requests": [
+          "GET /lab/accounts/lab_restricted",
+          "POST /api/login"
+        ],
+        "username": "lab_restricted",
+        "password": "deliberately wrong (never a real one)"
+      },
+      "received": {
+        "account": {
+          "username": "lab_restricted",
+          "disabled": true,
+          "active_sessions": 0
+        },
+        "login_status": 403,
+        "expected_login_status": 403
+      }
+    },
+    "plan_id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+    "sequence": 1,
+    "depends_on": null,
+    "adapter": "shopcloud_account",
+    "target_ref": {
+      "lab_id": "4d67393f-c674-443f-b1ba-dee973e1c32f",
+      "lab": "evaluation",
+      "target": "shopcloud",
+      "registered": false,
+      "account": "lab_restricted"
+    },
+    "resource_key": "shopcloud:4d67393f-c674-443f-b1ba-dee973e1c32f:account:lab_restricted",
+    "requested_by": "demo-operator",
+    "impact": {
+      "source": {
+        "kind": "scenario",
+        "rule_id": "scenario_response",
+        "scenario_id": "unauthorized_resource_access"
+      },
+      "title": "Suspend the probing test account",
+      "resource": "test account 'lab_restricted' on ShopCloud of lab 'shopcloud' (lab evaluation)",
+      "current_state": "enabled, 3 active session(s)",
+      "change": "suspend 'lab_restricted': every login is refused and every session it holds is revoked",
+      "request": "POST /lab/accounts/lab_restricted/disable",
+      "security_benefit": "The test account named in the incident's evidence can no longer log in, and every session it holds is revoked, so its requests for resources it may not read stop.",
+      "operational_impact": "Anyone using that lab test account is logged out and refused until the account is enabled again (rollback) or the target is reset (cleanup or lab reset). Verification sends one deliberately wrong login for the account, which must be refused as suspended.",
+      "reversible": true,
+      "rollback": "Restores the state captured just before execution, then verifies it.",
+      "required_permissions": "The lab control token from .env.",
+      "prerequisites": "The lab (or registered target) is running and verified; the account is the one lab test account named in the evidence, and no other response holds it.",
+      "verification": "login_refused_account_disabled",
+      "approval": {
+        "approvals_required": 1,
+        "separation_of_duties": true,
+        "expires_after_minutes": 30
+      },
+      "disruptive": true
+    },
+    "impact_fingerprint": "aaa91e2c7fb3d865501027c6c7e4fe030e0ad1bf63f9e0919381d829960d146d",
+    "pre_state": {
+      "account": {
+        "username": "lab_restricted",
+        "disabled": false,
+        "active_sessions": 4
+      }
+    },
+    "expires_at": "2026-12-02T17:05:56.840264Z",
+    "rolled_back_at": "2026-12-02T16:35:57.725087Z",
+    "rollback_result": {
+      "verified": true,
+      "reason": "Demo 2: roll back the suspension",
+      "sent": {
+        "request": "POST /lab/accounts/lab_restricted/enable",
+        "sent": {
+          "disabled": false
+        },
+        "target_saved": {
+          "username": "lab_restricted",
+          "disabled": false,
+          "active_sessions": 0,
+          "sessions_revoked": 0
+        }
+      },
+      "check": {
+        "check": "account_restored",
+        "expected_disabled": false,
+        "found": {
+          "username": "lab_restricted",
+          "disabled": false,
+          "active_sessions": 0
+        },
+        "probe": {
+          "request": "POST /api/login",
+          "status": 401
+        }
+      }
+    },
+    "approvals": [
+      {
+        "decision": "approved",
+        "decided_by": "demo-approver",
+        "role": "approver",
+        "reason": "Demo 2: approved suspension of the probing test account",
+        "preview_fingerprint": "aaa91e2c7fb3d865501027c6c7e4fe030e0ad1bf63f9e0919381d829960d146d",
+        "decided_at": "2026-12-02T16:35:57.436807Z"
+      }
+    ],
+    "attempts": [
+      {
+        "kind": "execute",
+        "actor": "demo-approver",
+        "started_at": "2026-12-02T16:35:57.464430Z",
+        "finished_at": "2026-12-02T16:35:57.491516Z",
+        "outcome": "succeeded",
+        "result": {
+          "request": "POST /lab/accounts/lab_restricted/disable",
+          "sent": {
+            "username": "lab_restricted"
+          },
+          "target_saved": {
+            "username": "lab_restricted",
+            "disabled": true,
+            "active_sessions": 0,
+            "sessions_revoked": 4
+          }
+        },
+        "error": null
+      },
+      {
+        "kind": "verify",
+        "actor": "demo-approver",
+        "started_at": "2026-12-02T16:35:57.503870Z",
+        "finished_at": "2026-12-02T16:35:57.538869Z",
+        "outcome": "passed",
+        "result": {
+          "check": "login_refused_account_disabled",
+          "passed": true,
+          "sent": {
+            "requests": [
+              "GET /lab/accounts/lab_restricted",
+              "POST /api/login"
+            ],
+            "username": "lab_restricted",
+            "password": "deliberately wrong (never a real one)"
+          },
+          "received": {
+            "account": {
+              "username": "lab_restricted",
+              "disabled": true,
+              "active_sessions": 0
+            },
+            "login_status": 403,
+            "expected_login_status": 403
+          }
+        },
+        "error": null
+      },
+      {
+        "kind": "rollback",
+        "actor": "demo-approver",
+        "started_at": "2026-12-02T16:35:57.620224Z",
+        "finished_at": "2026-12-02T16:35:57.646292Z",
+        "outcome": "succeeded",
+        "result": {
+          "request": "POST /lab/accounts/lab_restricted/enable",
+          "sent": {
+            "disabled": false
+          },
+          "target_saved": {
+            "username": "lab_restricted",
+            "disabled": false,
+            "active_sessions": 0,
+            "sessions_revoked": 0
+          }
+        },
+        "error": null
+      },
+      {
+        "kind": "verify_rollback",
+        "actor": "demo-approver",
+        "started_at": "2026-12-02T16:35:57.649759Z",
+        "finished_at": "2026-12-02T16:35:57.720863Z",
+        "outcome": "passed",
+        "result": {
+          "check": "account_restored",
+          "expected_disabled": false,
+          "found": {
+            "username": "lab_restricted",
+            "disabled": false,
+            "active_sessions": 0
+          },
+          "probe": {
+            "request": "POST /api/login",
+            "status": 401
+          }
+        },
+        "error": null
+      }
+    ]
+  },
+  "risk_after_rollback": {
+    "risk_score": 46,
+    "risk_level": "medium",
+    "risk_explanation": "Risk score: 46 out of 100.\nLevel: medium.\n+40: the highest alert severity is medium.\n+6: 3 event(s) over the detection threshold of 5 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of the bundled lab is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\n+0: a response action (suspend_test_account) was verified as working, but it was reverted by rollback by demo-approver, so it no longer lowers the score (it gave -20 while it was applied).\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk."
+  },
+  "cleanup": {
+    "run_status": "cleaned_up",
+    "response_status_after": "rolled_back"
+  },
+  "audit": [
+    {
+      "timestamp": "2026-12-02T16:35:56.840730Z",
+      "actor": "demo-operator",
+      "action": "response.requested",
+      "detail": {
+        "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+        "action": "suspend_test_account",
+        "plan_id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+        "scenario_id": "unauthorized_resource_access",
+        "parameters": {
+          "username": "lab_restricted"
+        },
+        "sequence": 1
+      }
+    },
+    {
+      "timestamp": "2026-12-02T16:35:57.442367Z",
+      "actor": "demo-approver",
+      "action": "response.approved",
+      "detail": {
+        "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+        "action": "suspend_test_account",
+        "plan_id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+        "decided_by": "demo-approver",
+        "reason": "Demo 2: approved suspension of the probing test account",
+        "decision": "approved",
+        "requested_by": "demo-operator",
+        "preview_fingerprint": "aaa91e2c7fb3d865501027c6c7e4fe030e0ad1bf63f9e0919381d829960d146d"
+      }
+    },
+    {
+      "timestamp": "2026-12-02T16:35:57.498245Z",
+      "actor": "demo-approver",
+      "action": "response.executed",
+      "detail": {
+        "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+        "action": "suspend_test_account",
+        "plan_id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+        "request": "POST /lab/accounts/lab_restricted/disable",
+        "sent": {
+          "username": "lab_restricted"
+        },
+        "target_saved": {
+          "username": "lab_restricted",
+          "disabled": true,
+          "active_sessions": 0,
+          "sessions_revoked": 4
+        }
+      }
+    },
+    {
+      "timestamp": "2026-12-02T16:35:57.543712Z",
+      "actor": "demo-approver",
+      "action": "response.verified",
+      "detail": {
+        "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+        "action": "suspend_test_account",
+        "plan_id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+        "check": "login_refused_account_disabled",
+        "passed": true,
+        "sent": {
+          "requests": [
+            "GET /lab/accounts/lab_restricted",
+            "POST /api/login"
+          ],
+          "username": "lab_restricted",
+          "password": "deliberately wrong (never a real one)"
+        },
+        "received": {
+          "account": {
+            "username": "lab_restricted",
+            "disabled": true,
+            "active_sessions": 0
+          },
+          "login_status": 403,
+          "expected_login_status": 403
+        }
+      }
+    },
+    {
+      "timestamp": "2026-12-02T16:35:57.615229Z",
+      "actor": "demo-approver",
+      "action": "response.rollback_requested",
+      "detail": {
+        "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+        "action": "suspend_test_account",
+        "plan_id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+        "reason": "Demo 2: roll back the suspension"
+      }
+    },
+    {
+      "timestamp": "2026-12-02T16:35:57.728832Z",
+      "actor": "demo-approver",
+      "action": "response.rolled_back",
+      "detail": {
+        "incident_id": "74c5a981-e859-48c8-8975-3ac00c168b5c",
+        "action": "suspend_test_account",
+        "plan_id": "4b2f3c59-6e76-4413-bd0b-bc0dff82acfc",
+        "reason": "Demo 2: roll back the suspension",
+        "check": {
+          "check": "account_restored",
+          "expected_disabled": false,
+          "found": {
+            "username": "lab_restricted",
+            "disabled": false,
+            "active_sessions": 0
+          },
+          "probe": {
+            "request": "POST /api/login",
+            "status": 401
+          }
+        }
+      }
+    }
+  ]
+}

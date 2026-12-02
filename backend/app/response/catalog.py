@@ -121,6 +121,11 @@ CATALOG: dict[str, ActionSpec] = {
 }
 
 
+# Actions whose target comes from the incident's evidence, never from parameters: their
+# stored parameters are derived values, so they are derived again rather than re-validated.
+EVIDENCE_BOUND = frozenset({"stop_container", "suspend_test_account"})
+
+
 def get_spec(action: str) -> ActionSpec:
     spec = CATALOG.get(action)
     if spec is None:

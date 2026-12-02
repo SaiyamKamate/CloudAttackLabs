@@ -163,7 +163,7 @@ Alert confidence shows as not available until Phase 4. A recommendation is a sna
 | `POST /responses/{id}/reverify` | operator | Verify again |
 | `POST /responses/{id}/rollback` | approver | Body `{reason}` (required) |
 | `GET`, `POST /incidents/{id}/recommendations` | viewer / operator | Latest recommendations / work them out now |
-| `GET`, `POST /incidents/{id}/plans` | viewer / operator | List plans / create a draft from `{recommendation_ids}` |
+| `GET`, `POST /incidents/{id}/plans` | viewer / operator | List plans / create a draft from `{recommendation_ids}`. For an evidence-bound action (`stop_container`, `suspend_test_account`) the container or account is taken from the evidence again; `409 recommendation_out_of_date` if it no longer matches the recommendation |
 | `GET /plans/{id}` | viewer | A plan with its actions |
 | `POST /plans/{id}/submit` | operator | Preview every action; ask for approval |
 | `POST /plans/{id}/approve` | approver | Approve and run every waiting action in order |

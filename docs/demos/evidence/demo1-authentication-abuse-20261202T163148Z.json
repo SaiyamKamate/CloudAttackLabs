@@ -1,0 +1,723 @@
+{
+  "demonstration": "local authentication abuse",
+  "executed_at": "2026-12-02T16:31:48+00:00",
+  "lab": "evaluation",
+  "target": "bundled lab ShopCloud (http://127.0.0.1:8081)",
+  "users": {
+    "requester": "demo-operator",
+    "approver": "demo-approver"
+  },
+  "run": {
+    "id": "6052ae7f-0b57-4a9b-a251-9dd582545ce1",
+    "scenario_id": "authentication_abuse",
+    "scenario_version": "1.0.0",
+    "status": "completed",
+    "started_at": "2026-12-02T16:31:48.652539Z",
+    "finished_at": "2026-12-02T16:32:09.736931Z",
+    "summary": {
+      "scenario": "authentication_abuse",
+      "target": "http://127.0.0.1:8081",
+      "username": "lab_user",
+      "attempts_sent": 20,
+      "unauthorized_401": 20,
+      "rate_limited_429": 0,
+      "other": 0,
+      "errors": 0
+    },
+    "error": null
+  },
+  "events": {
+    "count": 20,
+    "by_type": {
+      "authentication_failure": 20
+    },
+    "alert_evidence_usernames": [
+      "lab_user"
+    ],
+    "alert_evidence_raw_event_names": {
+      "login_failed": 20
+    },
+    "alert_evidence_http_statuses": {
+      "401": 20
+    },
+    "alert_evidence_sample": {
+      "event_id": "14e07fd1-2bc3-4c65-ab79-2a1a1c7bc76e",
+      "timestamp": "2026-12-02T16:31:48.867000Z",
+      "source": "application",
+      "event_type": "authentication_failure",
+      "severity": "low",
+      "source_ip": "172.22.0.1",
+      "username": "lab_user",
+      "resource": "shopcloud",
+      "message": "Invalid username or password",
+      "raw_event_reference": "docker:shopcloud:e2622ed7-7198-469b-806d-933445398f44",
+      "schema_version": "1.1",
+      "raw": {
+        "timestamp": "2026-12-02T16:31:48.867Z",
+        "service": "shopcloud",
+        "level": "warning",
+        "event": "login_failed",
+        "request_id": "e2622ed7-7198-469b-806d-933445398f44",
+        "source_ip": "172.22.0.1",
+        "method": "POST",
+        "path": "/api/login",
+        "status": 401,
+        "username": "lab_user",
+        "message": "Invalid username or password"
+      }
+    }
+  },
+  "alerts": [
+    {
+      "id": "3d3d9df4-c4df-4cab-be9d-fc2afdb9cf5a",
+      "rule_id": "repeated_failed_logins",
+      "severity": "medium",
+      "title": "Repeated failed logins from one source (source_ip=172.22.0.1)",
+      "description": "20 authentication_failure events from source_ip=172.22.0.1 within 20s (threshold 10 in 60s).",
+      "event_count": 20,
+      "first_event_at": "2026-12-02T16:31:48.867000Z",
+      "last_event_at": "2026-12-02T16:32:09.567000Z",
+      "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d"
+    }
+  ],
+  "incident": {
+    "id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+    "title": "Repeated Failed Login Attempts (authentication_abuse): source 172.22.0.1",
+    "status": "open",
+    "risk_score": 60,
+    "risk_level": "high",
+    "risk_explanation": "Risk score: 60 out of 100.\nLevel: high.\n+40: the highest alert severity is medium.\n+20: 10 event(s) over the detection threshold of 10 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of the bundled lab is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk.",
+    "correlation_key": "run:6052ae7f-0b57-4a9b-a251-9dd582545ce1|resource:shopcloud|ip:172.22.0.1",
+    "created_at": "2026-12-02T16:32:09.720854Z"
+  },
+  "risk_history": {
+    "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+    "score": 60,
+    "level": "high",
+    "explanation": "Risk score: 60 out of 100.\nLevel: high.\n+40: the highest alert severity is medium.\n+20: 10 event(s) over the detection threshold of 10 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of the bundled lab is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk.",
+    "model_version": "2.0",
+    "history": [
+      {
+        "id": "e276a685-03af-4ae2-b4d4-316c62c25f8a",
+        "assessed_at": "2026-12-02T16:32:09.723958Z",
+        "trigger": "new_alert",
+        "actor": "system",
+        "score": 60,
+        "level": "high",
+        "previous_score": null,
+        "model_version": "2.0",
+        "factors": [
+          {
+            "key": "severity",
+            "points": 40,
+            "value": "medium",
+            "reason": "the highest alert severity is medium"
+          },
+          {
+            "key": "volume",
+            "points": 20,
+            "value": 10,
+            "reason": "10 event(s) over the detection threshold of 10 (2 points each, at most 20)"
+          },
+          {
+            "key": "correlated_alerts",
+            "points": 0,
+            "value": 0,
+            "reason": "0 additional correlated alert(s) (5 points each, at most 15)"
+          },
+          {
+            "key": "asset_criticality",
+            "points": 0,
+            "value": "medium",
+            "reason": "the asset criticality of the bundled lab is medium"
+          },
+          {
+            "key": "ongoing_activity",
+            "points": 0,
+            "value": 0,
+            "reason": "no event arrived after the incident was opened within the last 15 minutes"
+          }
+        ],
+        "explanation": "Risk score: 60 out of 100.\nLevel: high.\n+40: the highest alert severity is medium.\n+20: 10 event(s) over the detection threshold of 10 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of the bundled lab is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk."
+      }
+    ]
+  },
+  "recommendations": [
+    {
+      "id": "6d3e6713-f6c0-4141-bd39-f84494387ab8",
+      "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+      "action": "temporary_rate_limit",
+      "parameters": {
+        "max_attempts": 5,
+        "window_seconds": 60
+      },
+      "priority": 100,
+      "rule_id": "scenario_response",
+      "reason": "The scenario 'authentication_abuse' defines this response. Repeated failed logins from one source: a login rate limit slows password guessing. Context: risk 60 (high), highest severity medium.",
+      "evidence": {
+        "alert_ids": [
+          "3d3d9df4-c4df-4cab-be9d-fc2afdb9cf5a"
+        ],
+        "rule_ids": [
+          "repeated_failed_logins"
+        ],
+        "event_count": 20,
+        "source_ips": [
+          "172.22.0.1"
+        ],
+        "usernames": [
+          "lab_user"
+        ],
+        "containers": [
+          "9aba140479d5"
+        ],
+        "confidence": "not available (alerts gain a confidence in Phase 4)"
+      },
+      "benefit": "Logins beyond the limit in the window are refused with 429, which slows password guessing.",
+      "side_effects": "Every client of this ShopCloud is limited, including legitimate users: in the lab every request arrives from the same gateway address. Verification sends max_attempts + 2 wrong logins for the scenario's test account.",
+      "reversible": true,
+      "requires_approval": true,
+      "blocked_reason": null,
+      "policy_version": "1.0",
+      "created_at": "2026-12-02T16:32:11.177730Z"
+    }
+  ],
+  "plan_submitted": {
+    "id": "1eb22936-e7b9-4784-8d18-7574ce453ec2",
+    "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+    "status": "pending_approval",
+    "created_by": "demo-operator",
+    "created_at": "2026-12-02T16:32:11.234799Z",
+    "updated_at": "2026-12-02T16:32:11.330789Z",
+    "policy_version": "1.0",
+    "risk_score_at_creation": 60,
+    "risk_level_at_creation": "high",
+    "cancelled_by": null,
+    "cancel_reason": null,
+    "actions": [
+      {
+        "id": "c3f6068c-6bb8-4f1f-881b-3e7d7460e6a7",
+        "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+        "action": "temporary_rate_limit",
+        "parameters": {
+          "max_attempts": 5,
+          "window_seconds": 60
+        },
+        "status": "pending_approval",
+        "requested_at": "2026-12-02T16:32:11.327876Z",
+        "decided_at": null,
+        "decided_by": null,
+        "executed_at": null,
+        "verified_at": null,
+        "verification_result": null,
+        "plan_id": "1eb22936-e7b9-4784-8d18-7574ce453ec2",
+        "sequence": 1,
+        "depends_on": null,
+        "adapter": "shopcloud_rate_limit",
+        "target_ref": {
+          "lab_id": "4d67393f-c674-443f-b1ba-dee973e1c32f",
+          "lab": "evaluation",
+          "target": "shopcloud",
+          "registered": false,
+          "setting": "login rate limit"
+        },
+        "resource_key": "shopcloud:4d67393f-c674-443f-b1ba-dee973e1c32f:rate_limit",
+        "requested_by": "demo-operator",
+        "impact": {
+          "source": {
+            "kind": "scenario",
+            "rule_id": "scenario_response",
+            "scenario_id": "authentication_abuse"
+          },
+          "title": "Temporary login rate limit",
+          "resource": "ShopCloud of lab 'shopcloud' (lab evaluation): the login rate limit",
+          "current_state": "enabled: False, max_attempts: 5, window_seconds: 60",
+          "change": "enable the login rate limit: at most 5 login attempts per 60 seconds",
+          "request": "POST /lab/rate-limit",
+          "security_benefit": "Logins beyond the limit in the window are refused with 429, which slows password guessing.",
+          "operational_impact": "Every client of this ShopCloud is limited, including legitimate users: in the lab every request arrives from the same gateway address. Verification sends max_attempts + 2 wrong logins for the scenario's test account.",
+          "reversible": true,
+          "rollback": "Restores the state captured just before execution, then verifies it.",
+          "required_permissions": "The lab control token from .env.",
+          "prerequisites": "The lab (or registered target) is running and verified; no other response holds this rate limit.",
+          "verification": "login_returns_429",
+          "approval": {
+            "approvals_required": 1,
+            "separation_of_duties": true,
+            "expires_after_minutes": 30
+          },
+          "disruptive": true
+        },
+        "impact_fingerprint": "329a6086f0174a5a920fb71dd0e3ff0e13c24830c67704f062302fa1a02f06e6",
+        "pre_state": null,
+        "expires_at": "2026-12-02T17:02:11.327876Z",
+        "rolled_back_at": null,
+        "rollback_result": null,
+        "approvals": [],
+        "attempts": []
+      }
+    ]
+  },
+  "self_approval_attempt": {
+    "by": "demo-operator",
+    "status_code": 403,
+    "body": {
+      "error": "forbidden",
+      "detail": "This needs the 'approver' role; you are 'operator'."
+    }
+  },
+  "plan_approved": {
+    "id": "1eb22936-e7b9-4784-8d18-7574ce453ec2",
+    "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+    "status": "completed",
+    "created_by": "demo-operator",
+    "created_at": "2026-12-02T16:32:11.234799Z",
+    "updated_at": "2026-12-02T16:32:11.993137Z",
+    "policy_version": "1.0",
+    "risk_score_at_creation": 60,
+    "risk_level_at_creation": "high",
+    "cancelled_by": null,
+    "cancel_reason": null,
+    "actions": [
+      {
+        "id": "c3f6068c-6bb8-4f1f-881b-3e7d7460e6a7",
+        "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+        "action": "temporary_rate_limit",
+        "parameters": {
+          "max_attempts": 5,
+          "window_seconds": 60
+        },
+        "status": "verified",
+        "requested_at": "2026-12-02T16:32:11.327876Z",
+        "decided_at": "2026-12-02T16:32:11.426527Z",
+        "decided_by": "demo-approver",
+        "executed_at": "2026-12-02T16:32:11.514184Z",
+        "verified_at": "2026-12-02T16:32:11.988654Z",
+        "verification_result": {
+          "check": "login_returns_429",
+          "passed": true,
+          "sent": {
+            "request": "POST /api/login",
+            "username": "lab_user",
+            "password": "deliberately wrong (never a real one)",
+            "attempts": 7,
+            "max_attempts": 5
+          },
+          "received": {
+            "statuses": [
+              401,
+              401,
+              401,
+              401,
+              401,
+              429,
+              429
+            ],
+            "blocked_429": 2,
+            "expected_blocked": 2,
+            "blocked_beyond_limit": 2
+          }
+        },
+        "plan_id": "1eb22936-e7b9-4784-8d18-7574ce453ec2",
+        "sequence": 1,
+        "depends_on": null,
+        "adapter": "shopcloud_rate_limit",
+        "target_ref": {
+          "lab_id": "4d67393f-c674-443f-b1ba-dee973e1c32f",
+          "lab": "evaluation",
+          "target": "shopcloud",
+          "registered": false,
+          "setting": "login rate limit"
+        },
+        "resource_key": "shopcloud:4d67393f-c674-443f-b1ba-dee973e1c32f:rate_limit",
+        "requested_by": "demo-operator",
+        "impact": {
+          "source": {
+            "kind": "scenario",
+            "rule_id": "scenario_response",
+            "scenario_id": "authentication_abuse"
+          },
+          "title": "Temporary login rate limit",
+          "resource": "ShopCloud of lab 'shopcloud' (lab evaluation): the login rate limit",
+          "current_state": "enabled: False, max_attempts: 5, window_seconds: 60",
+          "change": "enable the login rate limit: at most 5 login attempts per 60 seconds",
+          "request": "POST /lab/rate-limit",
+          "security_benefit": "Logins beyond the limit in the window are refused with 429, which slows password guessing.",
+          "operational_impact": "Every client of this ShopCloud is limited, including legitimate users: in the lab every request arrives from the same gateway address. Verification sends max_attempts + 2 wrong logins for the scenario's test account.",
+          "reversible": true,
+          "rollback": "Restores the state captured just before execution, then verifies it.",
+          "required_permissions": "The lab control token from .env.",
+          "prerequisites": "The lab (or registered target) is running and verified; no other response holds this rate limit.",
+          "verification": "login_returns_429",
+          "approval": {
+            "approvals_required": 1,
+            "separation_of_duties": true,
+            "expires_after_minutes": 30
+          },
+          "disruptive": true
+        },
+        "impact_fingerprint": "329a6086f0174a5a920fb71dd0e3ff0e13c24830c67704f062302fa1a02f06e6",
+        "pre_state": {
+          "rate_limit": {
+            "enabled": false,
+            "max_attempts": 5,
+            "window_seconds": 60
+          }
+        },
+        "expires_at": "2026-12-02T17:02:11.327876Z",
+        "rolled_back_at": null,
+        "rollback_result": null,
+        "approvals": [
+          {
+            "decision": "approved",
+            "decided_by": "demo-approver",
+            "role": "approver",
+            "reason": "Demo 1: approved rate limit for the brute-force incident",
+            "preview_fingerprint": "329a6086f0174a5a920fb71dd0e3ff0e13c24830c67704f062302fa1a02f06e6",
+            "decided_at": "2026-12-02T16:32:11.426527Z"
+          }
+        ],
+        "attempts": [
+          {
+            "kind": "execute",
+            "actor": "demo-approver",
+            "started_at": "2026-12-02T16:32:11.474283Z",
+            "finished_at": "2026-12-02T16:32:11.509138Z",
+            "outcome": "succeeded",
+            "result": {
+              "request": "POST /lab/rate-limit",
+              "sent": {
+                "enabled": true,
+                "max_attempts": 5,
+                "window_seconds": 60
+              },
+              "target_saved": {
+                "enabled": true,
+                "max_attempts": 5,
+                "window_seconds": 60
+              }
+            },
+            "error": null
+          },
+          {
+            "kind": "verify",
+            "actor": "demo-approver",
+            "started_at": "2026-12-02T16:32:11.518856Z",
+            "finished_at": "2026-12-02T16:32:11.984848Z",
+            "outcome": "passed",
+            "result": {
+              "check": "login_returns_429",
+              "passed": true,
+              "sent": {
+                "request": "POST /api/login",
+                "username": "lab_user",
+                "password": "deliberately wrong (never a real one)",
+                "attempts": 7,
+                "max_attempts": 5
+              },
+              "received": {
+                "statuses": [
+                  401,
+                  401,
+                  401,
+                  401,
+                  401,
+                  429,
+                  429
+                ],
+                "blocked_429": 2,
+                "expected_blocked": 2,
+                "blocked_beyond_limit": 2
+              }
+            },
+            "error": null
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "id": "c3f6068c-6bb8-4f1f-881b-3e7d7460e6a7",
+    "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+    "action": "temporary_rate_limit",
+    "parameters": {
+      "max_attempts": 5,
+      "window_seconds": 60
+    },
+    "status": "verified",
+    "requested_at": "2026-12-02T16:32:11.327876Z",
+    "decided_at": "2026-12-02T16:32:11.426527Z",
+    "decided_by": "demo-approver",
+    "executed_at": "2026-12-02T16:32:11.514184Z",
+    "verified_at": "2026-12-02T16:32:11.988654Z",
+    "verification_result": {
+      "check": "login_returns_429",
+      "passed": true,
+      "sent": {
+        "request": "POST /api/login",
+        "username": "lab_user",
+        "password": "deliberately wrong (never a real one)",
+        "attempts": 7,
+        "max_attempts": 5
+      },
+      "received": {
+        "statuses": [
+          401,
+          401,
+          401,
+          401,
+          401,
+          429,
+          429
+        ],
+        "blocked_429": 2,
+        "expected_blocked": 2,
+        "blocked_beyond_limit": 2
+      }
+    },
+    "plan_id": "1eb22936-e7b9-4784-8d18-7574ce453ec2",
+    "sequence": 1,
+    "depends_on": null,
+    "adapter": "shopcloud_rate_limit",
+    "target_ref": {
+      "lab_id": "4d67393f-c674-443f-b1ba-dee973e1c32f",
+      "lab": "evaluation",
+      "target": "shopcloud",
+      "registered": false,
+      "setting": "login rate limit"
+    },
+    "resource_key": "shopcloud:4d67393f-c674-443f-b1ba-dee973e1c32f:rate_limit",
+    "requested_by": "demo-operator",
+    "impact": {
+      "source": {
+        "kind": "scenario",
+        "rule_id": "scenario_response",
+        "scenario_id": "authentication_abuse"
+      },
+      "title": "Temporary login rate limit",
+      "resource": "ShopCloud of lab 'shopcloud' (lab evaluation): the login rate limit",
+      "current_state": "enabled: False, max_attempts: 5, window_seconds: 60",
+      "change": "enable the login rate limit: at most 5 login attempts per 60 seconds",
+      "request": "POST /lab/rate-limit",
+      "security_benefit": "Logins beyond the limit in the window are refused with 429, which slows password guessing.",
+      "operational_impact": "Every client of this ShopCloud is limited, including legitimate users: in the lab every request arrives from the same gateway address. Verification sends max_attempts + 2 wrong logins for the scenario's test account.",
+      "reversible": true,
+      "rollback": "Restores the state captured just before execution, then verifies it.",
+      "required_permissions": "The lab control token from .env.",
+      "prerequisites": "The lab (or registered target) is running and verified; no other response holds this rate limit.",
+      "verification": "login_returns_429",
+      "approval": {
+        "approvals_required": 1,
+        "separation_of_duties": true,
+        "expires_after_minutes": 30
+      },
+      "disruptive": true
+    },
+    "impact_fingerprint": "329a6086f0174a5a920fb71dd0e3ff0e13c24830c67704f062302fa1a02f06e6",
+    "pre_state": {
+      "rate_limit": {
+        "enabled": false,
+        "max_attempts": 5,
+        "window_seconds": 60
+      }
+    },
+    "expires_at": "2026-12-02T17:02:11.327876Z",
+    "rolled_back_at": null,
+    "rollback_result": null,
+    "approvals": [
+      {
+        "decision": "approved",
+        "decided_by": "demo-approver",
+        "role": "approver",
+        "reason": "Demo 1: approved rate limit for the brute-force incident",
+        "preview_fingerprint": "329a6086f0174a5a920fb71dd0e3ff0e13c24830c67704f062302fa1a02f06e6",
+        "decided_at": "2026-12-02T16:32:11.426527Z"
+      }
+    ],
+    "attempts": [
+      {
+        "kind": "execute",
+        "actor": "demo-approver",
+        "started_at": "2026-12-02T16:32:11.474283Z",
+        "finished_at": "2026-12-02T16:32:11.509138Z",
+        "outcome": "succeeded",
+        "result": {
+          "request": "POST /lab/rate-limit",
+          "sent": {
+            "enabled": true,
+            "max_attempts": 5,
+            "window_seconds": 60
+          },
+          "target_saved": {
+            "enabled": true,
+            "max_attempts": 5,
+            "window_seconds": 60
+          }
+        },
+        "error": null
+      },
+      {
+        "kind": "verify",
+        "actor": "demo-approver",
+        "started_at": "2026-12-02T16:32:11.518856Z",
+        "finished_at": "2026-12-02T16:32:11.984848Z",
+        "outcome": "passed",
+        "result": {
+          "check": "login_returns_429",
+          "passed": true,
+          "sent": {
+            "request": "POST /api/login",
+            "username": "lab_user",
+            "password": "deliberately wrong (never a real one)",
+            "attempts": 7,
+            "max_attempts": 5
+          },
+          "received": {
+            "statuses": [
+              401,
+              401,
+              401,
+              401,
+              401,
+              429,
+              429
+            ],
+            "blocked_429": 2,
+            "expected_blocked": 2,
+            "blocked_beyond_limit": 2
+          }
+        },
+        "error": null
+      }
+    ]
+  },
+  "risk_after_response": {
+    "risk_score": 40,
+    "risk_level": "medium",
+    "risk_explanation": "Risk score: 40 out of 100.\nLevel: medium.\n+40: the highest alert severity is medium.\n+20: 10 event(s) over the detection threshold of 10 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of the bundled lab is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\n-20: a response action (temporary_rate_limit) was verified as working.\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk."
+  },
+  "cleanup": {
+    "run_status": "cleaned_up",
+    "response_status_after": "reverted",
+    "rollback_result": {
+      "by": "cleanup:manual",
+      "verified": true,
+      "check": {
+        "check": "rate_limit_off",
+        "found": {
+          "enabled": false,
+          "max_attempts": 5,
+          "window_seconds": 60
+        },
+        "outcome": "passed"
+      }
+    }
+  },
+  "audit": [
+    {
+      "timestamp": "2026-12-02T16:32:11.328273Z",
+      "actor": "demo-operator",
+      "action": "response.requested",
+      "detail": {
+        "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+        "action": "temporary_rate_limit",
+        "plan_id": "1eb22936-e7b9-4784-8d18-7574ce453ec2",
+        "scenario_id": "authentication_abuse",
+        "parameters": {
+          "max_attempts": 5,
+          "window_seconds": 60
+        },
+        "sequence": 1
+      }
+    },
+    {
+      "timestamp": "2026-12-02T16:32:11.433643Z",
+      "actor": "demo-approver",
+      "action": "response.approved",
+      "detail": {
+        "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+        "action": "temporary_rate_limit",
+        "plan_id": "1eb22936-e7b9-4784-8d18-7574ce453ec2",
+        "decided_by": "demo-approver",
+        "reason": "Demo 1: approved rate limit for the brute-force incident",
+        "decision": "approved",
+        "requested_by": "demo-operator",
+        "preview_fingerprint": "329a6086f0174a5a920fb71dd0e3ff0e13c24830c67704f062302fa1a02f06e6"
+      }
+    },
+    {
+      "timestamp": "2026-12-02T16:32:11.515066Z",
+      "actor": "demo-approver",
+      "action": "response.executed",
+      "detail": {
+        "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+        "action": "temporary_rate_limit",
+        "plan_id": "1eb22936-e7b9-4784-8d18-7574ce453ec2",
+        "request": "POST /lab/rate-limit",
+        "sent": {
+          "enabled": true,
+          "max_attempts": 5,
+          "window_seconds": 60
+        },
+        "target_saved": {
+          "enabled": true,
+          "max_attempts": 5,
+          "window_seconds": 60
+        }
+      }
+    },
+    {
+      "timestamp": "2026-12-02T16:32:11.989482Z",
+      "actor": "demo-approver",
+      "action": "response.verified",
+      "detail": {
+        "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+        "action": "temporary_rate_limit",
+        "plan_id": "1eb22936-e7b9-4784-8d18-7574ce453ec2",
+        "check": "login_returns_429",
+        "passed": true,
+        "sent": {
+          "request": "POST /api/login",
+          "username": "lab_user",
+          "password": "deliberately wrong (never a real one)",
+          "attempts": 7,
+          "max_attempts": 5
+        },
+        "received": {
+          "statuses": [
+            401,
+            401,
+            401,
+            401,
+            401,
+            429,
+            429
+          ],
+          "blocked_429": 2,
+          "expected_blocked": 2,
+          "blocked_beyond_limit": 2
+        }
+      }
+    },
+    {
+      "timestamp": "2026-12-02T16:32:12.220853Z",
+      "actor": "demo-operator",
+      "action": "response.reverted",
+      "detail": {
+        "incident_id": "92e0a33c-b803-40a7-9d7e-4a061cb2b61d",
+        "action": "temporary_rate_limit",
+        "trigger": "cleanup:manual",
+        "status_before": "verified",
+        "check": {
+          "check": "rate_limit_off",
+          "found": {
+            "enabled": false,
+            "max_attempts": 5,
+            "window_seconds": 60
+          },
+          "outcome": "passed"
+        }
+      }
+    }
+  ]
+}

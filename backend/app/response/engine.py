@@ -56,7 +56,7 @@ from ..models import (
 )
 from ..schemas.scenario import ScenarioDefinition
 from .adapters import FAILED, INCONCLUSIVE, PASSED, ActionContext, get_adapter
-from .catalog import ActionSpec, get_spec
+from .catalog import EVIDENCE_BOUND, ActionSpec, get_spec
 from .errors import ResponseRefused
 from .plans import derive_plan_status
 from .policy import ResponsePolicy, get_response_policy
@@ -231,7 +231,15 @@ class ResponseEngine:
             previous: Optional[ResponseAction] = None
             for sequence, rec in enumerate(recs, start=1):
                 spec = get_spec(rec.action)
-                parameters = self._action_parameters(spec, dict(rec.parameters), scenario, incident)
+                if spec.action in EVIDENCE_BOUND:
+                    # Derived from the evidence again; it must still name what was recommended.
+                    parameters = self._action_parameters(spec, {}, scenario, incident)
+                    if parameters != dict(rec.parameters):
+                        raise ResponseRefused(409, "recommendation_out_of_date",
+                                              f"The incident's evidence no longer matches recommendation {rec.id}; "
+                                              "ask for new recommendations.")
+                else:
+                    parameters = self._action_parameters(spec, dict(rec.parameters), scenario, incident)
                 ctx = self._context(incident, scenario, spec, execution=False)
                 row = self._new_action(plan, incident, spec, parameters, ctx, sequence=sequence,
                                        source={"kind": "policy" if rec.rule_id != SCENARIO_SOURCE else "scenario",
