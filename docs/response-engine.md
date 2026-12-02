@@ -27,14 +27,17 @@ How CloudAttackLab recommends, approves, executes, verifies and rolls back respo
 | Plans | `plans.py` | A plan's status, always derived from its actions |
 | Recommendations | `recommend.py` | Which actions fit an incident, and why. Never executes |
 
-Actions in Phase 3:
+Actions:
 
 | Action | Adapter | Disruptive | Reversible | Verification | Rollback |
 |---|---|---|---|---|---|
 | `temporary_rate_limit` | `shopcloud_rate_limit` (bundled lab or registered ShopCloud) | yes | yes | `login_returns_429`: `max_attempts + 2` wrong logins; those over the limit must get 429 | Restore the setting captured with `GET /lab/rate-limit`; check the setting, and that one wrong login is not refused with 429 |
+| `suspend_test_account` | `shopcloud_account` (bundled lab or registered ShopCloud with `account_control`) | yes | yes | `login_refused_account_disabled`: ShopCloud reports the account suspended with no sessions, and one deliberately wrong login gets 403 `account_disabled` (never a real password) | Restore the state captured with `GET /lab/accounts/<name>` (enable it); check the state, and that one wrong login gets 401 again |
 | `stop_container` | `docker_test_container` | yes | yes | `container_not_running` (up to 3 checks, 1 s apart) | `docker start` the same container (label checks again); check it is running |
 
-`isolate_container` is still not implemented. `unauthorized_resource_access` still has no response: it needs a new ShopCloud action, which was deferred.
+`suspend_test_account` is the response of `unauthorized_resource_access` (added in the mini-project, M1). Like `stop_container`, it takes no parameters: the account is the **one lab test account** the incident's evidence shows being refused while logged in (`authorization_denied` events, which carry the token's user). A name typed into a failed login is never used. The request is refused with `no_account`, `several_accounts` or `not_a_test_account` otherwise, and ShopCloud itself only lets its seeded test accounts change. Cleanup's `reset_target_state` and a lab reset enable the account again and mark the response `reverted` with a baseline check.
+
+`isolate_container` is still not implemented.
 
 ## Lifecycle
 
@@ -121,7 +124,7 @@ Before every execution, and again before a rollback or re-verification, the engi
 - A successful HTTP answer from the target is recorded as `executed` only. `verified` needs the check to pass.
 - **Verify again** (`POST /responses/{id}/reverify`, operator) re-runs the check for an `inconclusive` or `verified` action.
 - **Rollback** (`POST /responses/{id}/rollback`, approver, reason required) uses the state captured just before execution. If that state could not be captured, rollback is refused (`rollback_state_unknown`); use cleanup or a lab reset.
-- **Cleanup and lab reset** keep their behaviour: they mark applied actions `reverted`. Since Phase 3 they also record a **baseline check** in `rollback_result` and as a `verify_rollback` attempt: the rate limit is off, or the recreated test container is running. The status stays `reverted` either way, and the check says honestly whether it could confirm.
+- **Cleanup and lab reset** keep their behaviour: they mark applied actions `reverted`. Since Phase 3 they also record a **baseline check** in `rollback_result` and as a `verify_rollback` attempt: the rate limit is off, the suspended test account is enabled again, or the recreated test container is running. The status stays `reverted` either way, and the check says honestly whether it could confirm.
 - **Recovery at start-up:** an attempt left unfinished by a crash or restart is marked `interrupted`, and its action becomes `inconclusive` (to be verified again). An approved action that never started becomes `failed`.
 
 ## Risk Engine integration

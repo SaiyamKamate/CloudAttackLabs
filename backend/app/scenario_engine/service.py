@@ -670,13 +670,20 @@ class ScenarioService:
                 errors[step] = str(exc)
                 log.warning("cleanup step '%s' failed for run %s: %s", step, run.id, exc)
         # Either step turns the target's rate limit off, so an applied rate limit is now reverted;
-        # a recreated test container undoes stop_container.
+        # a target reset also re-enables a suspended test account; a recreated test container
+        # undoes stop_container.
         reverted = []
         checker = baseline_checker(target, self.adapter, tuple(self.settings.container_targets.values()))
         if "disable_rate_limit" in done or "reset_target_state" in done:
             reverted += mark_reverted(
                 session, lab_id=run.lab_id, trigger=f"cleanup:{trigger}", actor=self.actor,
                 actions=("temporary_rate_limit",), checker=checker,
+            )
+        if "reset_target_state" in done:
+            # The target's reset re-enables every test account: a suspension is undone.
+            reverted += mark_reverted(
+                session, lab_id=run.lab_id, trigger=f"cleanup:{trigger}", actor=self.actor,
+                actions=("suspend_test_account",), checker=checker,
             )
         if "recreate_test_container" in done:
             reverted += mark_reverted(

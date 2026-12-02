@@ -34,6 +34,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import audit
+from ..config import DEFAULT_TEST_ACCOUNTS
 from ..models import (
     APPLIED_RESPONSE_STATUSES,
     Incident,
@@ -752,6 +753,9 @@ class ResponseEngine:
     def _prerequisites_text(ctx: ActionContext, spec: ActionSpec) -> str:
         if spec.action == "stop_container":
             return "The lab is running and the container is still the running test container named in the evidence."
+        if spec.action == "suspend_test_account":
+            return ("The lab (or registered target) is running and verified; the account is the one lab test account "
+                    "named in the evidence, and no other response holds it.")
         return "The lab (or registered target) is running and verified; no other response holds this rate limit."
 
     def _skip_dependents(self, row: ResponseAction) -> None:
@@ -874,13 +878,37 @@ class ResponseEngine:
 
     def _action_parameters(self, spec: ActionSpec, raw: dict[str, Any], scenario: ScenarioDefinition,
                            incident: Incident) -> dict[str, Any]:
-        """Parameters checked by the catalog; for stop_container, the container named in the evidence."""
+        """Parameters checked by the catalog; for stop_container, the container named in the evidence;
+        for suspend_test_account, the test account named in the evidence."""
         parameters = spec.validate_parameters(raw)
         if spec.action == "stop_container":
             if scenario.target not in self.container_targets:
                 raise ResponseRefused(409, "unknown_target", f"'{scenario.target}' is not a container target.")
             return {"target": scenario.target, "container_id": self._incident_container(incident)}
+        if spec.action == "suspend_test_account":
+            return {"username": self._incident_account(incident)}
         return parameters
+
+    def _incident_account(self, incident: Incident) -> str:
+        """The one lab test account the incident's evidence shows being refused while logged in.
+
+        Only authorization_denied events carry an authenticated account (ShopCloud records the
+        token's user on a 403); a name typed into a failed login is never used. The account must
+        be one of the lab's test accounts.
+        """
+        names = sorted({event.username for alert in incident.alerts for event in alert.events
+                        if event.username and event.event_type == "authorization_denied"})
+        if not names:
+            raise ResponseRefused(409, "no_account",
+                                  f"Incident {incident.id} has no logged-in account refused in its evidence.")
+        if len(names) > 1:
+            raise ResponseRefused(409, "several_accounts",
+                                  f"Incident {incident.id} names several accounts ({', '.join(names)}).")
+        accounts = (getattr(self.settings, "lab_test_accounts", None) or DEFAULT_TEST_ACCOUNTS)
+        if names[0] not in accounts:
+            raise ResponseRefused(409, "not_a_test_account",
+                                  f"'{names[0]}' is not a lab test account; only test accounts can be suspended.")
+        return names[0]
 
     def _incident_container(self, incident: Incident) -> str:
         ids = sorted({event.container_id for alert in incident.alerts for event in alert.events if event.container_id})

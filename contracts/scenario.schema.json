@@ -6,6 +6,7 @@
         "login_endpoint",
         "protected_resource",
         "rate_limit_control",
+        "account_control",
         "container_target",
         "falco"
       ],
@@ -244,6 +245,7 @@
     "ResponseActionType": {
       "enum": [
         "temporary_rate_limit",
+        "suspend_test_account",
         "stop_container",
         "isolate_container"
       ],

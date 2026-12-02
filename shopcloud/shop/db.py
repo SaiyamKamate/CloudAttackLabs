@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -26,7 +27,9 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('user', 'restricted'))
+    role TEXT NOT NULL CHECK (role IN ('user', 'restricted')),
+    -- 1 while a lab response has suspended the account (POST /lab/accounts/<name>/disable)
+    disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1))
 );
 CREATE TABLE IF NOT EXISTS orders (
     id INTEGER PRIMARY KEY,
@@ -60,6 +63,8 @@ ACCOUNTS = [
     (1, "lab_user", "lab-user-pass", "user"),
     (2, "lab_restricted", "lab-restricted-pass", "restricted"),
 ]
+# Only these seeded test accounts may be suspended through the lab control API.
+TEST_ACCOUNT_NAMES = frozenset(username for _, username, _, _ in ACCOUNTS)
 
 # A few orders, all belonging to lab_user (user id 1).
 ORDERS = [
@@ -79,6 +84,13 @@ class Database:
         self._seed_accounts = [(i, u, hash_password(p), r) for i, u, p, r in ACCOUNTS]
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            # A database created before accounts could be suspended (the standalone
+            # deployment keeps its data): add the column, every account enabled.
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+            if "disabled" not in columns:
+                conn.execute(
+                    "ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1))"
+                )
             empty = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 0
         # Seed a new database; restore the baseline at start only when asked to (the default).
         if reset_on_start or empty:
@@ -105,11 +117,40 @@ class Database:
                 raise
             conn.execute("COMMIT")
 
+    def account_state(self, username: str) -> dict | None:
+        """A test account's state: whether it is suspended and how many sessions it has."""
+        with self.connect() as conn:
+            user = conn.execute("SELECT id, username, role, disabled FROM users WHERE username = ?",
+                                (username,)).fetchone()
+            if user is None:
+                return None
+            sessions = conn.execute("SELECT COUNT(*) FROM sessions WHERE user_id = ? AND expires_at > ?",
+                                    (user["id"], time.time())).fetchone()[0]
+        return {"username": user["username"], "role": user["role"], "disabled": bool(user["disabled"]),
+                "active_sessions": sessions}
+
+    def set_account_disabled(self, username: str, disabled: bool) -> dict | None:
+        """Suspend (and revoke every session of) or re-enable an account. Returns its new state."""
+        with self.transaction() as conn:
+            user = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+            if user is None:
+                return None
+            conn.execute("UPDATE users SET disabled = ? WHERE id = ?", (1 if disabled else 0, user["id"]))
+            revoked = 0
+            if disabled:
+                revoked = conn.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],)).rowcount
+        state = self.account_state(username)
+        return {**state, "sessions_revoked": revoked} if state is not None else None
+
     def reset(self) -> None:
-        """Restore the seeded baseline: every table emptied and refilled, all sessions gone."""
+        """Restore the seeded baseline: every table emptied and refilled, all sessions gone,
+        every account enabled."""
         with self.transaction() as conn:
             for table in ("sessions", "orders", "users", "products"):
                 conn.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
             conn.executemany("INSERT INTO products VALUES (?, ?, ?, ?, ?, ?)", PRODUCTS)
-            conn.executemany("INSERT INTO users VALUES (?, ?, ?, ?)", self._seed_accounts)
+            conn.executemany(
+                "INSERT INTO users (id, username, password_hash, role, disabled) VALUES (?, ?, ?, ?, 0)",
+                self._seed_accounts,
+            )
             conn.executemany("INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?)", ORDERS)

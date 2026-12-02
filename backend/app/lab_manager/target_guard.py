@@ -247,3 +247,11 @@ class GuardedTargetClient:
     def get_rate_limit(self):
         self._require()
         return self._inner.get_rate_limit()
+
+    def get_account(self, username: str):
+        self._require()
+        return self._inner.get_account(username)
+
+    def set_account_disabled(self, username: str, disabled: bool):
+        self._require()
+        return self._inner.set_account_disabled(username, disabled)

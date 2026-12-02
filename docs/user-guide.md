@@ -197,7 +197,9 @@ Cleanup is refused while any run in the lab is still active.
 
 On **Attack Scenarios**, open **Unauthorized Resource Access** and click **Run scenario**, then confirm. The script signs in as `lab_restricted`, a user who may not read orders, and asks for `GET /api/orders` 8 times. All 8 must be refused with `403`.
 
-After about 8 seconds the run is **Completed**. Because this scenario has no response action, the engine checks once more after the run and reports it in plain words: "Verification passed: access is still denied (GET /api/orders as lab_restricted returned 403)".
+After about 8 seconds the run is **Completed**. The engine checks once more after the run and reports it in plain words: "Verification passed: access is still denied (GET /api/orders as lab_restricted returned 403)".
+
+The incident's response is **Suspend the probing test account**: it suspends `lab_restricted`, the account the evidence shows being refused, and revokes its sessions. It needs approval like any response. After approval, verification reads the account's state and sends one deliberately wrong login, which must be refused as suspended (403). **Rollback** enables the account again; cleanup (`reset_target_state`) and a lab reset do the same and mark the response reverted.
 
 ![The access scenario's run report](images/guide-access-run-report.jpg)
 

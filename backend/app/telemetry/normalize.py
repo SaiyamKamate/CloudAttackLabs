@@ -21,6 +21,8 @@ EVENT_TYPE_MAP: dict[str, EventType] = {
     "access_granted": EventType.resource_access,
     "access_denied": EventType.authorization_denied,
     "rate_limit_changed": EventType.config_changed,
+    "account_disabled": EventType.config_changed,
+    "account_enabled": EventType.config_changed,
     "lab_reset": EventType.config_changed,
 }
 

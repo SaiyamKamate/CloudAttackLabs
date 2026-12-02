@@ -134,6 +134,12 @@ class FakeTarget:
         self.restriction_broken = False
         self.fail_orders = False
         self.order_reads: list[str] = []
+        # Suspended test accounts, as ShopCloud keeps them (/lab/accounts). `ignores_suspension`
+        # is a broken target that accepts the change but still lets the account in.
+        self.disabled_accounts: set[str] = set()
+        self.account_calls: list[tuple[str, bool]] = []
+        self.ignores_suspension = False
+        self.fail_accounts = False
 
     def health(self) -> TargetHealth:
         if not self.adapter.running:
@@ -152,6 +158,7 @@ class FakeTarget:
             raise TargetError("POST /lab/reset returned HTTP 403")
         self.rate_limit = {"enabled": False, "max_attempts": 5, "window_seconds": 60}  # baseline
         self._attempts = 0
+        self.disabled_accounts = set()
 
     def login(self, username: str, password: str) -> LoginResult:
         self.logins.append((username, password))
@@ -159,6 +166,8 @@ class FakeTarget:
             if self._attempts >= self.rate_limit["max_attempts"]:
                 return LoginResult(ok=False, status_code=429)
             self._attempts += 1
+        if username in self.disabled_accounts and not self.ignores_suspension:
+            return LoginResult(ok=False, status_code=403)
         if self.fail_login:
             return LoginResult(ok=False, status_code=401)
         ok = self.valid_accounts.get(username) == password
@@ -191,6 +200,21 @@ class FakeTarget:
         }
         self._attempts = 0
         return dict(self.rate_limit)
+
+    def get_account(self, username: str) -> dict:
+        if self.fail_accounts:
+            raise TargetError(f"GET /lab/accounts/{username} returned HTTP 403")
+        return {"username": username, "disabled": username in self.disabled_accounts, "active_sessions": 0}
+
+    def set_account_disabled(self, username: str, disabled: bool) -> dict:
+        self.account_calls.append((username, disabled))
+        if self.fail_accounts:
+            raise TargetError(f"POST /lab/accounts/{username} returned HTTP 403")
+        if disabled:
+            self.disabled_accounts.add(username)
+        else:
+            self.disabled_accounts.discard(username)
+        return {**self.get_account(username), "sessions_revoked": 0}
 
 
 @pytest.fixture

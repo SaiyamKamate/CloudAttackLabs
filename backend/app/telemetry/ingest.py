@@ -10,8 +10,8 @@ finished plus a small grace (TELEMETRY_SINCE_GRACE_SECONDS, for clock and log
 timing); the source is asked from slightly before the start because `docker
 logs --since` has one-second resolution. Platform bookkeeping records that
 ShopCloud logs when the platform itself calls it (`lab_reset`,
-`rate_limit_changed`) are never stored as a run's events, so they can never
-become a scenario's evidence.
+`rate_limit_changed`, `account_disabled`, `account_enabled`) are never stored
+as a run's events, so they can never become a scenario's evidence.
 
 Sources whose records arrive late (Loki) are read once more after the run with
 `ingest_until_settled`, which polls until the number of records stops growing.
@@ -36,7 +36,7 @@ from .source import TelemetrySource
 log = logging.getLogger("cloudattacklab.telemetry")
 
 # ShopCloud events caused by the platform's own control calls (reset, rate limit), not by a scenario.
-PLATFORM_BOOKKEEPING = frozenset({"lab_reset", "rate_limit_changed"})
+PLATFORM_BOOKKEEPING = frozenset({"lab_reset", "rate_limit_changed", "account_disabled", "account_enabled"})
 
 
 @dataclass
@@ -47,7 +47,7 @@ class IngestResult:
     invalid_json: int = 0
     skipped: int = 0  # valid JSON but not a usable record (no request_id, bad timestamp, ...)
     outside_window: int = 0  # before the run started or after it finished
-    bookkeeping: int = 0  # lab_reset / rate_limit_changed: the platform's own calls
+    bookkeeping: int = 0  # lab_reset / rate_limit_changed / account_*: the platform's own calls
 
     def add(self, other: "IngestResult") -> None:
         self.collected = other.collected  # the latest read, not a sum

@@ -12,7 +12,11 @@ import { LoadingState } from '../ui/States.jsx'
 
 const OPEN_PLAN = ['draft', 'pending_approval', 'in_progress']
 const APPLIED = ['verified', 'inconclusive', 'rollback_failed']
-const ACTION_TITLES = { temporary_rate_limit: 'Temporary login rate limit', stop_container: 'Stop the test container' }
+const ACTION_TITLES = {
+  temporary_rate_limit: 'Temporary login rate limit',
+  suspend_test_account: 'Suspend the probing test account',
+  stop_container: 'Stop the test container',
+}
 
 // The incident's response: recommendations, the response plan (each action with
 // its preview, approvals, attempts, verification and rollback) and earlier

@@ -49,7 +49,33 @@ def login_returns_429(target: TargetClient, *, username: str, max_attempts: int)
     return outcome
 
 
-CHECKS: dict[str, Callable[..., dict[str, Any]]] = {"login_returns_429": login_returns_429}
+def login_refused_account_disabled(target: TargetClient, *, username: str) -> dict[str, Any]:
+    """After suspend_test_account: the target reports the account suspended with no sessions,
+    and one deliberately wrong login for it is refused as suspended (403), not just as a wrong
+    password (401). No real password is ever sent."""
+    state = target.get_account(username)
+    probe = target.login(username, WRONG_PASSWORD)
+    passed = (state.get("disabled") is True and state.get("active_sessions") == 0
+              and probe.status_code == 403)
+    outcome: dict[str, Any] = {
+        "check": "login_refused_account_disabled",
+        "passed": passed,
+        "sent": {
+            "requests": [f"GET /lab/accounts/{username}", "POST /api/login"],
+            "username": username,
+            "password": "deliberately wrong (never a real one)",
+        },
+        "received": {"account": state, "login_status": probe.status_code, "expected_login_status": 403},
+    }
+    if probe.error:
+        outcome["received"]["error"] = probe.error
+    return outcome
+
+
+CHECKS: dict[str, Callable[..., dict[str, Any]]] = {
+    "login_returns_429": login_returns_429,
+    "login_refused_account_disabled": login_refused_account_disabled,
+}
 
 
 def container_not_running(adapter, container_id: str) -> dict[str, Any]:

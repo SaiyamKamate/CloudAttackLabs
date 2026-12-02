@@ -40,6 +40,17 @@ detection:
   threshold: 5
   window_seconds: 60
 
+# Suspend the account the evidence shows probing (never one named here): its
+# sessions are revoked and every login is refused until rollback or reset.
+response:
+  action: suspend_test_account
+  requires_approval: true
+  verification:
+    check: login_refused_account_disabled
+    description: >
+      Read the account's state (suspended, no sessions) and send one
+      deliberately wrong login, which must be refused as suspended (403).
+
 cleanup:
   enabled: true
   steps:

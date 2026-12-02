@@ -22,6 +22,9 @@ export function describeParameters(response) {
   if (response.action === 'stop_container') {
     return `stop the test container ${response.parameters.container_id} (${response.parameters.target})`
   }
+  if (response.action === 'suspend_test_account') {
+    return `suspend the test account ${response.parameters.username} and revoke its sessions`
+  }
   const { max_attempts: max, window_seconds: seconds } = response.parameters
   return `at most ${max} login attempts per ${seconds} seconds`
 }
@@ -30,12 +33,21 @@ export function responseTarget(response) {
   if (response.action === 'stop_container') {
     return response.parameters.target ? `${response.parameters.target} (${response.parameters.container_id ?? '—'})` : 'test container'
   }
+  if (response.action === 'suspend_test_account') {
+    return `ShopCloud account ${response.parameters.username ?? '—'}`
+  }
   return 'ShopCloud login'
 }
 
 export function blockedSentence(result) {
   if (result.check === 'container_not_running') {
     return `the test container ${result.sent.container} is ${result.received.running ? 'STILL running' : 'no longer running'}`
+  }
+  if (result.check === 'login_refused_account_disabled') {
+    const account = result.received.account ?? {}
+    return `ShopCloud reports ${result.sent.username} as ${account.disabled ? 'suspended' : 'NOT suspended'} with ` +
+      `${account.active_sessions ?? '?'} active session(s), and a deliberately wrong login was answered ` +
+      `${result.received.login_status ?? 'with no answer'} (403 expected)`
   }
   return `${result.received.blocked_429} of ${result.sent.attempts} follow-up logins were blocked with 429`
 }
@@ -69,6 +81,7 @@ export function inPlainWords(response) {
   const shared = engineWords(response)
   if (shared) return shared
   if (response.action === 'stop_container') return stopContainerWords(response, result)
+  if (response.action === 'suspend_test_account') return suspendAccountWords(response, result)
   switch (response.status) {
     case 'pending_approval':
       return 'Waiting for approval. Nothing has been changed on ShopCloud.'
@@ -114,6 +127,32 @@ function stopContainerWords(response, result) {
     case 'reverted':
       return (
         'Reverted: cleanup recreated the test container.' + baselineWords(response) +
+        (result?.received ? ` Before that it was verified: ${blockedSentence(result)}.` : '')
+      )
+    default:
+      return ''
+  }
+}
+
+function suspendAccountWords(response, result) {
+  const account = response.parameters?.username ?? 'the account'
+  switch (response.status) {
+    case 'pending_approval':
+      return `Waiting for approval. ${account} has not been touched.`
+    case 'rejected':
+      return `Rejected by ${response.decided_by}. ${account} was not suspended.`
+    case 'approved':
+      return `Approved by ${response.decided_by}; ${account} is being suspended.`
+    case 'executed':
+      return `${account} was suspended on ShopCloud; it has not been verified yet.`
+    case 'verified':
+      return `Verified: ${blockedSentence(result)}.`
+    case 'failed':
+      if (result?.received) return `Failed: ${blockedSentence(result)}.`
+      return `Failed while trying to ${result?.stage === 'execute' ? `suspend ${account}` : 'verify it'}: ${result?.error ?? 'unknown error'}`
+    case 'reverted':
+      return (
+        `Reverted: the target's reset enabled ${account} again.` + baselineWords(response) +
         (result?.received ? ` Before that it was verified: ${blockedSentence(result)}.` : '')
       )
     default:

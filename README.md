@@ -470,12 +470,12 @@ From the repository root, inside Ubuntu (WSL), with Python 3:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements.txt
-pytest backend/tests        # 260 passed, 8 deselected (the integration tests)
-pytest shopcloud/tests      # 22 passed
+pytest backend/tests        # 563 passed, 3 skipped (PostgreSQL only), 8 deselected (integration)
+pytest shopcloud/tests      # 52 passed
 pytest -m integration       # starts the real lab with Docker; several minutes
 ```
 
-The `backend/tests` and `shopcloud/tests` counts are from 18 November 2026; `pytest -m integration` was last run by the November 2026 audit (8 passed). For the dashboard's development server, see the [frontend README](frontend/README.md).
+`scripts/test.sh` runs the backend, script (17) and ShopCloud tests and the frontend lint and build; `scripts/test.sh --postgres` also runs the 3 migration tests on a throwaway PostgreSQL. The counts are from 2 December 2026. The 8 Docker integration tests passed the same day, run in an isolated copy of the project (renamed Compose projects and lab port, so the real lab was not touched), with Loki and Falco. For the dashboard's development server, see the [frontend README](frontend/README.md).
 
 ## Security and safety
 

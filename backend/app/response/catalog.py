@@ -65,6 +65,15 @@ def _no_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def _no_account_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
+    # suspend_test_account's account comes from the incident's evidence, never from parameters.
+    if parameters:
+        raise ResponseRefused(409, "invalid_response_parameters",
+                              "suspend_test_account takes no parameters; the account comes from the incident's "
+                              "evidence.")
+    return {}
+
+
 CATALOG: dict[str, ActionSpec] = {
     "temporary_rate_limit": ActionSpec(
         action="temporary_rate_limit",
@@ -80,6 +89,22 @@ CATALOG: dict[str, ActionSpec] = {
         ),
         verification=VerificationPolicy(check="login_returns_429"),
         validate_parameters=_rate_limit_parameters,
+    ),
+    "suspend_test_account": ActionSpec(
+        action="suspend_test_account",
+        adapter="shopcloud_account",
+        title="Suspend the probing test account",
+        disruptive=True,
+        reversible=True,
+        benefit="The test account named in the incident's evidence can no longer log in, and every session it "
+                "holds is revoked, so its requests for resources it may not read stop.",
+        side_effects=(
+            "Anyone using that lab test account is logged out and refused until the account is enabled again "
+            "(rollback) or the target is reset (cleanup or lab reset). Verification sends one deliberately wrong "
+            "login for the account, which must be refused as suspended."
+        ),
+        verification=VerificationPolicy(check="login_refused_account_disabled"),
+        validate_parameters=_no_account_parameters,
     ),
     "stop_container": ActionSpec(
         action="stop_container",

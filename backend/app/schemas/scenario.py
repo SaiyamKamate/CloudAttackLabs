@@ -42,6 +42,7 @@ class Capability(str, Enum):
     login_endpoint = "login_endpoint"
     protected_resource = "protected_resource"
     rate_limit_control = "rate_limit_control"
+    account_control = "account_control"
     container_target = "container_target"
     falco = "falco"
 
@@ -54,6 +55,7 @@ class PrerequisiteCheck(str, Enum):
 
 class ResponseActionType(str, Enum):
     temporary_rate_limit = "temporary_rate_limit"
+    suspend_test_account = "suspend_test_account"
     stop_container = "stop_container"
     isolate_container = "isolate_container"
 

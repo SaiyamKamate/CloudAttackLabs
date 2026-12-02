@@ -41,7 +41,7 @@ class ShopCloudConnector(TargetConnector):
                   help="ShopCloud's LAB_CONTROL_TOKEN (X-Lab-Token), for reset and the rate limit. Never shown again.",
                   min_length=8, max_length=256),
     )
-    response_actions = {"temporary_rate_limit": "rate_limit_control"}
+    response_actions = {"temporary_rate_limit": "rate_limit_control", "suspend_test_account": "account_control"}
     runs_scenarios = True
 
     def telemetry_sources(self) -> list[TelemetrySourceSpec]:
