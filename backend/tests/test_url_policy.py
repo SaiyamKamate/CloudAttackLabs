@@ -91,3 +91,29 @@ def test_pinned_check_detects_a_changed_url():
     # The policy was tightened after registration: the stored target is refused now.
     with pytest.raises(UrlRefused):
         check_pinned("http://127.0.0.1:8090", "127.0.0.1", 8090, allowed_cidrs=CIDRS, allowed_ports=(9000,))
+
+
+def test_a_remote_shopcloud_is_reached_through_a_loopback_tunnel_with_the_default_policy():
+    """M3 (docs/aws-ec2-shopcloud.md): the EC2 ShopCloud is reached through an SSH-over-SSM tunnel that
+    listens on a second loopback address, so the backend's default policy accepts it unchanged and the
+    local standalone ShopCloud keeps 127.0.0.1:8090. The instance's own addresses are never registrable."""
+    from dataclasses import fields
+
+    from app.config import Settings
+
+    defaults = {f.name: f.default for f in fields(Settings)}
+    cidrs, ports = defaults["target_allowed_cidrs"], defaults["target_allowed_ports"]
+    assert (cidrs, ports) == (("127.0.0.0/8",), (8090,))
+
+    tunnel = check_url("http://127.0.0.2:8090", allowed_cidrs=cidrs, allowed_ports=ports)
+    assert (tunnel.base_url, tunnel.ip, tunnel.port) == ("http://127.0.0.2:8090", "127.0.0.2", 8090)
+    local = check_url("http://127.0.0.1:8090", allowed_cidrs=cidrs, allowed_ports=ports)
+    assert local.base_url != tunnel.base_url   # two targets, two pinned addresses
+
+    for remote in ("http://54.12.34.56:8090",    # a public address of the instance
+                   "http://172.31.5.10:8090",    # its private VPC address
+                   "http://[2600:1f18::1]:8090"):  # an IPv6 address
+        with pytest.raises(UrlRefused, match="approved lab ranges"):
+            check_url(remote, allowed_cidrs=cidrs, allowed_ports=ports)
+    with pytest.raises(UrlRefused, match="not an approved target port"):
+        check_url("http://127.0.0.2:22", allowed_cidrs=cidrs, allowed_ports=ports)

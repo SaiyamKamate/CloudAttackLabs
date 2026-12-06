@@ -1,6 +1,6 @@
-"""Run the local ShopCloud demonstrations end to end through CloudAttackLab's API, and record evidence.
+"""Run the ShopCloud demonstrations end to end through CloudAttackLab's API, and record evidence.
 
-    python tools/run_local_demo.py lab   # check the bundled lab; start it through the Lab Manager if needed
+    python tools/run_local_demo.py lab   # check the lab (bundled: start it if needed; registered: pre-flight only)
     python tools/run_local_demo.py d1    # demonstration 1: authentication_abuse  (docs/demos/local-authentication-abuse.md)
     python tools/run_local_demo.py d2    # demonstration 2: unauthorized_resource_access
                                          #   (docs/demos/local-unauthorized-resource-access.md)
@@ -24,10 +24,27 @@ Verification and the independent checks only ever send a deliberately wrong pass
 logs in once as the lab's synthetic test account (its published seed password,
 docs/shopcloud-interface.md section 2) to show that its open session is revoked.
 
-Evidence goes to docs/demos/evidence/<demo>-<UTC time>.json (override with --out-dir). Both runs end
-with the scenario's cleanup, so the lab is back at its baseline afterwards.
+Two kinds of lab (CAL_DEMO_LAB names it):
 
-Only run this against the bundled lab: it sends attack traffic to it.
+- the bundled lab (default `evaluation`, ShopCloud on SHOPCLOUD_URL=http://127.0.0.1:8081). The tool
+  starts it through the Lab Manager when it is down. Unchanged since demonstrations 1 and 2.
+- a registered target's lab, for example CAL_DEMO_LAB="shopcloud-ec2 (external)" with
+  SHOPCLOUD_URL=http://127.0.0.2:8090 (docs/demos/ec2-shopcloud.md). The tool never starts or stops
+  anything there. Before every demonstration it refuses to send traffic unless: SHOPCLOUD_URL is the
+  target's registered URL, the target answers through the platform's health check, connection and
+  telemetry are verified, the scenario and the response are `supported` capabilities, an active
+  authorization (granted by an admin) names the scenario with a run left and at least
+  CAL_DEMO_MIN_AUTH_MINUTES (default 30) minutes to go, and no earlier response is still applied on
+  that lab. While that authorization is still active it then verifies the response a second time
+  (`reverify`), undoes it (cleanup, or rollback for demonstration 2) and confirms that nothing is left
+  applied. Revoking the authorization afterwards is a separate, manual step.
+
+Evidence goes to docs/demos/evidence/<name>-<UTC time>.json (override with --out-dir). Every run ends
+with the scenario's cleanup, so the lab is back at its baseline afterwards. Check evidence with
+tools/check_evidence.py before committing it.
+
+Only run this against the bundled lab or a registered lab target that you control and have
+authorized: it sends attack traffic to it.
 """
 from __future__ import annotations
 
@@ -37,16 +54,28 @@ import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterable, Optional
 
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 API = os.environ.get("CAL_API", "http://127.0.0.1:8000/api/v1")
-SHOP = os.environ.get("SHOPCLOUD_URL", "http://127.0.0.1:8081")   # the bundled lab's ShopCloud
+SHOP = os.environ.get("SHOPCLOUD_URL", "http://127.0.0.1:8081")   # the ShopCloud the lab uses (see above)
 LAB_NAME = os.environ.get("CAL_DEMO_LAB", "evaluation")
+MIN_AUTH_MINUTES = float(os.environ.get("CAL_DEMO_MIN_AUTH_MINUTES", "30"))
 SEEDED_ACCOUNTS = {"lab_user": "lab-user-pass", "lab_restricted": "lab-restricted-pass"}  # synthetic seed data
 WRONG = "deliberately-wrong-password-for-demo"
 TERMINAL = {"completed", "incomplete", "failed", "cleaned_up"}
+EXTERNAL = "external"   # labs.environment of a registered target's lab
+# A response whose change may still be in effect (it holds its resource lock): app/models.py.
+APPLIED = frozenset({"executed", "verified", "inconclusive", "rollback_failed"})
+
+DEMOS = {
+    "d1": {"scenario": "authentication_abuse", "action": "temporary_rate_limit",
+           "local_name": "demo1-authentication-abuse", "label": "authentication abuse"},
+    "d2": {"scenario": "unauthorized_resource_access", "action": "suspend_test_account",
+           "local_name": "demo2-unauthorized-resource-access", "label": "unauthorized resource access"},
+}
 
 
 def creds() -> dict[str, str]:
@@ -88,9 +117,36 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _parse_time(value) -> datetime:
+    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+# --- which lab --------------------------------------------------------------------------------------
+
+def find_lab(session: Session) -> dict:
+    rows = [l for l in session.get("/labs") if l["name"] == LAB_NAME]
+    if not rows:
+        raise RuntimeError(f"no lab named '{LAB_NAME}' (set CAL_DEMO_LAB)")
+    return session.get(f"/labs/{rows[0]['id']}")
+
+
+def is_registered(lab: dict) -> bool:
+    """True for a registered target's lab, which the platform never starts or stops."""
+    return lab.get("environment") == EXTERNAL
+
+
+def evidence_name(demo: str, target: Optional[dict]) -> str:
+    """Bundled lab: the names of demonstrations 1 and 2. Registered target: demo3-<target>-<scenario>."""
+    spec = DEMOS[demo]
+    if target is None:
+        return spec["local_name"]
+    return f"demo3-{target['name']}-{spec['scenario'].replace('_', '-')}"
+
+
 def ensure_lab(session: Session) -> dict:
-    row = next(l for l in session.get("/labs") if l["name"] == LAB_NAME)
-    detail = session.get(f"/labs/{row['id']}")
+    """The bundled lab, started through the Lab Manager if it is down (demonstrations 1 and 2)."""
+    detail = find_lab(session)
     states = {c["service"]: c["state"] for c in detail.get("containers", [])}
     healthy = (detail.get("target_health") or {}).get("healthy")
     print(f"lab {LAB_NAME}: status={detail['status']} containers={states} target_healthy={healthy}")
@@ -98,11 +154,132 @@ def ensure_lab(session: Session) -> dict:
     if detail["status"] != "running" or not healthy or any(v != "running" for v in required.values()):
         print("starting the lab through the Lab Manager (docker compose up --build) ...")
         session.post(f"/labs/{detail['id']}/start")
-        detail = session.get(f"/labs/{row['id']}")
+        detail = session.get(f"/labs/{detail['id']}")
         print(f"lab {LAB_NAME}: status={detail['status']} "
               f"target_healthy={(detail.get('target_health') or {}).get('healthy')}")
     return detail
 
+
+# --- registered targets: pre-flight -----------------------------------------------------------------
+
+def _same_url(a: str, b: str) -> bool:
+    return a.rstrip("/").lower() == b.rstrip("/").lower()
+
+
+def preflight_problems(target: dict, *, scenarios: Iterable[str], actions: Iterable[str], shop_url: str,
+                       at: datetime, min_minutes: float, runs_needed: int = 1) -> list[str]:
+    """Everything that stops a demonstration against this registered target (empty when ready).
+
+    `target` is GET /targets/{id} (TargetDetail). Pure, so it is tested against the real API's output.
+    """
+    problems: list[str] = []
+    scenarios, actions = list(scenarios), list(actions)
+    if not _same_url(shop_url, target.get("base_url") or ""):
+        problems.append(f"SHOPCLOUD_URL is {shop_url}, but the target is registered at {target.get('base_url')}; "
+                        "the independent checks must reach the same ShopCloud as the platform")
+    if not target.get("url_allowed", True):
+        problems.append(f"the registered URL no longer passes the URL policy: {target.get('url_error')}")
+    if target.get("status") != "verified":
+        problems.append(f"the connection is not verified (status {target.get('status')}); "
+                        "an admin clicks Verify connection")
+    if not target.get("telemetry_verified_at"):
+        problems.append("the telemetry is not verified; an admin clicks Verify telemetry")
+    if target.get("health_status") not in (None, "healthy"):
+        problems.append(f"the last health check says {target.get('health_status')}: "
+                        f"{target.get('last_health_error') or 'no detail'} (is the tunnel up?)")
+    checks = {c["capability"]: c for c in target.get("capability_checks", [])}
+    for capability in [f"scenario:{s}" for s in scenarios] + [f"response:{a}" for a in actions]:
+        check = checks.get(capability)
+        if check is None or check.get("status") != "supported":
+            reason = check.get("reason") if check else "not listed"
+            problems.append(f"{capability} is not supported: {reason}")
+    auth = target.get("active_authorization")
+    if not auth or auth.get("status") != "active":
+        problems.append("no active authorization; an admin authorizes the experiment in Target Management")
+    else:
+        missing = [s for s in scenarios if s not in auth.get("scenario_ids", [])]
+        if missing:
+            problems.append(f"the active authorization does not name {', '.join(missing)}")
+        runs_left = int(auth.get("max_runs", 0)) - int(auth.get("runs_used", 0))
+        if runs_left < runs_needed:
+            problems.append(f"the active authorization has {runs_left} run(s) left; {runs_needed} needed")
+        minutes_left = (_parse_time(auth["expires_at"]) - at).total_seconds() / 60
+        if minutes_left < min_minutes:
+            problems.append(f"the active authorization ends in {minutes_left:.0f} minute(s); at least "
+                            f"{min_minutes:.0f} are needed to finish the response, reverify, rollback and cleanup "
+                            "while it is active (authorize again for longer)")
+    return problems
+
+
+def applied_on_lab(responses: Iterable[dict], lab_id: str) -> list[dict]:
+    """Responses on this lab that may still be in effect (they hold a resource lock)."""
+    return [{k: r.get(k) for k in ("id", "action", "status", "resource_key")}
+            for r in responses
+            if r.get("status") in APPLIED and str((r.get("target_ref") or {}).get("lab_id")) == str(lab_id)]
+
+
+def target_record(target: dict) -> dict:
+    """What the evidence keeps about a registered target: no secrets, no acknowledgement text."""
+    auth = target.get("active_authorization") or {}
+    return {
+        **{k: target.get(k) for k in ("name", "kind", "connection_method", "base_url", "status", "instance_id",
+                                      "app_version", "capabilities", "criticality", "verified_at",
+                                      "telemetry_verified_at", "health_status", "last_health_at")},
+        "authorization": {k: auth.get(k) for k in ("id", "scenario_ids", "status", "authorized_by", "max_runs",
+                                                   "runs_used", "created_at", "expires_at")} if auth else None,
+        "supported_capabilities": sorted(c["capability"] for c in target.get("capability_checks", [])
+                                         if c.get("status") == "supported"),
+    }
+
+
+def find_target(session: Session, lab: dict) -> dict:
+    rows = [t for t in session.get("/targets") if str(t.get("lab_id")) == str(lab["id"])]
+    if not rows:
+        raise RuntimeError(f"lab '{lab['name']}' is external but no registered target owns it")
+    return rows[0]
+
+
+def ensure_target(session: Session, lab: dict, demos: Iterable[str], runs_needed: int = 1) -> dict:
+    """Pre-flight for a registered target. Sends one GET /health to it (directly and through the
+    platform), nothing else. Raises with every problem found."""
+    demos = list(demos)
+    shop_health = None
+    try:
+        shop_health = httpx.get(f"{SHOP}/health", timeout=10).status_code
+    except httpx.HTTPError as exc:
+        print(f"{SHOP}/health: {type(exc).__name__} (is the tunnel up?)")
+    row = find_target(session, lab)
+    session.post(f"/targets/{row['id']}/health")   # operator; one GET /health through the platform's guard
+    target = session.get(f"/targets/{row['id']}")
+    problems = preflight_problems(
+        target, scenarios=[DEMOS[d]["scenario"] for d in demos], actions=[DEMOS[d]["action"] for d in demos],
+        shop_url=SHOP, at=datetime.now(timezone.utc), min_minutes=MIN_AUTH_MINUTES, runs_needed=runs_needed)
+    if shop_health != 200:
+        problems.append(f"{SHOP}/health answered {shop_health}; start or repair the tunnel")
+    applied = applied_on_lab(session.get("/responses", params={"limit": 1000}), lab["id"])
+    if applied:
+        problems.append(f"responses still applied on this lab (clean up or roll back first): {applied}")
+    auth = target.get("active_authorization") or {}
+    print(f"target {target['name']}: {target.get('base_url')} status={target.get('status')} "
+          f"instance={target.get('instance_id')} version={target.get('app_version')} "
+          f"health={target.get('health_status')} authorization={auth.get('status')} "
+          f"runs={auth.get('runs_used')}/{auth.get('max_runs')} expires={auth.get('expires_at')}")
+    if problems:
+        raise RuntimeError("not ready for the demonstration:\n  - " + "\n  - ".join(problems))
+    print("pre-flight passed")
+    return target
+
+
+def require_active_authorization(session: Session, target: dict, scenario: str, step: str) -> None:
+    """Reverify and rollback need the authorization; stop with instructions if it has ended."""
+    current = session.get(f"/targets/{target['id']}")
+    auth = current.get("active_authorization") or {}
+    if auth.get("status") != "active" or scenario not in auth.get("scenario_ids", []):
+        raise RuntimeError(f"the authorization for {scenario} is no longer active, so '{step}' would be refused. "
+                           "An admin authorizes the scenario again; then finish the step from the Response panel")
+
+
+# --- the workflow -----------------------------------------------------------------------------------
 
 def run_scenario(session: Session, lab_id: str, scenario_id: str) -> dict:
     run = session.post(f"/labs/{lab_id}/runs", {"scenario_id": scenario_id})
@@ -148,7 +325,10 @@ def incident_bundle(session: Session, run_id: str) -> dict:
     return {
         "events": {"count": len(events), "by_type": by_type, **raw_evidence(session, alert_detail),
                    "alert_evidence_usernames": sorted({e.get("username") for e in alert_detail["events"]
-                                                       if e.get("username")})},
+                                                       if e.get("username")}),
+                   # Recorded as observed; never asserted (it depends on how the target's host routes traffic).
+                   "alert_evidence_source_ips_observed": sorted({e.get("source_ip") for e in alert_detail["events"]
+                                                                 if e.get("source_ip")})},
         "alerts": [{k: a.get(k) for k in ("id", "rule_id", "severity", "title", "description", "event_count",
                                           "first_event_at", "last_event_at", "incident_id")} for a in alerts],
         "incident": {k: incident.get(k) for k in ("id", "title", "status", "risk_score", "risk_level",
@@ -175,7 +355,31 @@ def request_plan(operator: Session, incident_id: str, action: str) -> dict:
 def approve(approver: Session, plan_id: str, reason: str) -> dict:
     plan = approver.post(f"/plans/{plan_id}/approve", {"reason": reason})
     print(f"plan {plan_id} approved by {approver.username}: {plan['status']}")
+    print(f"response {plan['actions'][0]['id']}: {plan['actions'][0]['status']}")
     return plan
+
+
+def reverify(operator: Session, target: Optional[dict], scenario: str, response_id: str) -> Optional[dict]:
+    """Registered target only: run the verification a second time while the authorization is active."""
+    if target is None:
+        return None
+    require_active_authorization(operator, target, scenario, "reverify")
+    result = operator.post(f"/responses/{response_id}/reverify")
+    print(f"reverify: {result['status']} passed={(result.get('verification_result') or {}).get('passed')}")
+    if result["status"] != "verified":
+        raise RuntimeError(f"the second verification did not pass: {result.get('verification_result')}")
+    return {k: result.get(k) for k in ("status", "verified_at", "verification_result")}
+
+
+def final_state(operator: Session, lab: dict, response_id: str) -> dict:
+    """After cleanup: the response is undone and nothing is left applied on the lab."""
+    response = operator.get(f"/responses/{response_id}")
+    applied = applied_on_lab(operator.get("/responses", params={"limit": 1000}), lab["id"])
+    state = {"response_status": response["status"], "rollback_result": response.get("rollback_result"),
+             "responses_still_applied_on_lab": applied}
+    if response["status"] not in ("reverted", "rolled_back") or applied:
+        raise RuntimeError(f"the response is not undone: {state}")
+    return state
 
 
 def audit_trail(session: Session, response_id: str) -> list:
@@ -193,8 +397,20 @@ def run_record(run: dict) -> dict:
                                     "summary", "error")}
 
 
-def demo1(operator: Session, approver: Session) -> dict:
+def prepare(operator: Session, demo: str) -> tuple[dict, Optional[dict], dict]:
+    """The lab, the registered target (None for the bundled lab) and the evidence header."""
+    lab = find_lab(operator)
+    if is_registered(lab):
+        target = ensure_target(operator, lab, [demo])
+        header = {"lab": lab["name"], "target": f"registered target '{target['name']}' ({SHOP})",
+                  "registered_target": target_record(target)}
+        return lab, target, header
     lab = ensure_lab(operator)
+    return lab, None, {"lab": lab["name"], "target": f"bundled lab ShopCloud ({SHOP})"}
+
+
+def demo1(operator: Session, approver: Session) -> dict:
+    lab, target, header = prepare(operator, "d1")
     started = now()
     run = run_scenario(operator, lab["id"], "authentication_abuse")
     bundle = incident_bundle(operator, run["id"])
@@ -203,12 +419,13 @@ def demo1(operator: Session, approver: Session) -> dict:
     plan = approve(approver, flow["plan_submitted"]["id"], "Demo 1: approved rate limit for the brute-force incident")
     action = plan["actions"][0]
     response = operator.get(f"/responses/{action['id']}")
+    second_verification = reverify(operator, target, "authentication_abuse", action["id"])
     incident_after = operator.get(f"/incidents/{incident_id}")
     cleanup = operator.post(f"/runs/{run['id']}/cleanup")
     after_cleanup = operator.get(f"/responses/{action['id']}")
-    return {
-        "demonstration": "local authentication abuse", "executed_at": started, "lab": lab["name"],
-        "target": f"bundled lab ShopCloud ({SHOP})",
+    evidence = {
+        "demonstration": f"{'registered target' if target else 'local'} authentication abuse",
+        "executed_at": started, **header,
         "users": {"requester": operator.username, "approver": approver.username},
         "run": run_record(run), **bundle, **flow, "plan_approved": plan, "response": response,
         "risk_after_response": {k: incident_after.get(k) for k in ("risk_score", "risk_level", "risk_explanation")},
@@ -216,10 +433,15 @@ def demo1(operator: Session, approver: Session) -> dict:
                     "rollback_result": after_cleanup.get("rollback_result")},
         "audit": audit_trail(operator, action["id"]),
     }
+    if target is not None:
+        evidence["second_verification"] = second_verification
+        evidence["final_state"] = final_state(operator, lab, action["id"])
+        evidence["independent_checks"] = {"wrong_login_after_cleanup": shop_login("lab_user", WRONG)}
+    return evidence
 
 
 def demo2(operator: Session, approver: Session) -> dict:
-    lab = ensure_lab(operator)
+    lab, target, header = prepare(operator, "d2")
     started = now()
     run = run_scenario(operator, lab["id"], "unauthorized_resource_access")
     bundle = incident_bundle(operator, run["id"])
@@ -238,16 +460,20 @@ def demo2(operator: Session, approver: Session) -> dict:
     action = plan["actions"][0]
     response = operator.get(f"/responses/{action['id']}")
     after_orders = httpx.get(f"{SHOP}/api/orders", headers={"Authorization": f"Bearer {token}"}, timeout=10)
+    token = None
     wrong_while_suspended = shop_login(account, WRONG)
+    second_verification = reverify(operator, target, "unauthorized_resource_access", action["id"])
+    if target is not None:
+        require_active_authorization(operator, target, "unauthorized_resource_access", "rollback")
     rollback = approver.post(f"/responses/{action['id']}/rollback", {"reason": "Demo 2: roll back the suspension"})
     print(f"rollback: {rollback['status']}")
     wrong_after_rollback = shop_login(account, WRONG)
     incident_after = operator.get(f"/incidents/{incident_id}")
     cleanup = operator.post(f"/runs/{run['id']}/cleanup")
     after_cleanup = operator.get(f"/responses/{action['id']}")
-    return {
-        "demonstration": "local unauthorized resource access", "executed_at": started, "lab": lab["name"],
-        "target": f"bundled lab ShopCloud ({SHOP})",
+    evidence = {
+        "demonstration": f"{'registered target' if target else 'local'} unauthorized resource access",
+        "executed_at": started, **header,
         "users": {"requester": operator.username, "approver": approver.username},
         "run": run_record(run), **bundle, "affected_account": account, **flow, "plan_approved": plan,
         "response": response,
@@ -262,6 +488,10 @@ def demo2(operator: Session, approver: Session) -> dict:
         "cleanup": {"run_status": cleanup.get("status"), "response_status_after": after_cleanup["status"]},
         "audit": audit_trail(operator, action["id"]),
     }
+    if target is not None:
+        evidence["second_verification"] = second_verification
+        evidence["final_state"] = final_state(operator, lab, action["id"])
+    return evidence
 
 
 def main() -> None:
@@ -272,15 +502,21 @@ def main() -> None:
     c = creds()
     operator = Session(c["DEMO_OPERATOR"], c["DEMO_OPERATOR_PASSWORD"])
     if args.step == "lab":
-        ensure_lab(operator)
+        lab = find_lab(operator)
+        if is_registered(lab):
+            ensure_target(operator, lab, ["d1", "d2"], runs_needed=2)
+        else:
+            ensure_lab(operator)
         return
     approver = Session(c["DEMO_APPROVER"], c["DEMO_APPROVER_PASSWORD"])
     evidence = demo1(operator, approver) if args.step == "d1" else demo2(operator, approver)
-    name = "demo1-authentication-abuse" if args.step == "d1" else "demo2-unauthorized-resource-access"
+    target = evidence.get("registered_target")
+    name = evidence_name(args.step, target)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     path = args.out_dir / f"{name}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
     path.write_text(json.dumps(evidence, indent=2, default=str) + "\n", encoding="utf-8")
     print(f"evidence written: {path}")
+    print(f"check it before committing: python tools/check_evidence.py {path}")
 
 
 if __name__ == "__main__":
