@@ -440,7 +440,7 @@ These results come from one machine and from scenarios that were designed togeth
 | [ShopCloud](shopcloud/README.md) | Running ShopCloud on its own (port 8090) and connecting it through Target Management |
 | [Presentation integration plan](docs/architecture/PRESENTATION_INTEGRATION_PLAN.md) | The design for connecting an independent ShopCloud: registration, authorization, signed telemetry, security controls |
 | [Evaluation results](docs/evaluation-results.md) | Measurements of 17 November 2026, with threats to validity and how to repeat them |
-| [Mini-project demonstrations](docs/demos/README.md) | Runbooks and recorded evidence of the local demonstrations (authentication abuse, unauthorized access with account suspension), and the prepared EC2 demonstration |
+| [Mini-project demonstrations](docs/demos/README.md) | Runbooks and recorded evidence: the local demonstrations (authentication abuse, unauthorized access with account suspension); demonstration 3, the same scenarios against ShopCloud on AWS EC2 (completed); demonstration 4, AWS IAM via CloudTrail (not started) |
 | [ShopCloud on AWS EC2](docs/aws-ec2-shopcloud.md) | Deploying ShopCloud to a sandbox EC2 instance with no inbound ports, reached through an SSH-over-SSM tunnel on `127.0.0.2:8090`; IAM, hardening, costs and teardown |
 | [Audit, November 2026](docs/audit-2026-11.md) | The independent audit of 16 November 2026 (a record of that day) |
 | [Frontend](frontend/README.md) | The dashboard's pages, structure and data sources |

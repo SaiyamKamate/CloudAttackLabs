@@ -2,7 +2,7 @@
 
 How to run the existing standalone ShopCloud on an EC2 instance in your **sandbox** AWS account and connect it to CloudAttackLab as a **registered target**, without exposing it to the internet. This is milestone M3 of the mini-project. Demonstration 3 ([docs/demos/ec2-shopcloud.md](demos/ec2-shopcloud.md)) runs demonstrations 1 and 2 against it.
 
-**Status:** this guide was written and its tooling tested on 6 December 2026. **It has not been executed against AWS yet.** Fix anything that turns out to be wrong here before you rely on it.
+**Status:** this guide was written and its tooling tested on 6 December 2026. Demonstration 3 was run against a ShopCloud on EC2 on 9 December 2026; its run reports are in [`evidence/m3/`](../evidence/m3/) and summarised in [docs/demos/ec2-shopcloud.md](demos/ec2-shopcloud.md). Those reports record the platform side only, not the AWS steps below, so they do not confirm every step of this guide. That run registered the target as `http://127.0.0.1:8090`, not the `127.0.0.2:8090` used here.
 
 **What CloudAttackLab itself does with AWS in M3: nothing.** The platform never receives AWS credentials and never calls an AWS API. It talks to ShopCloud over HTTP, through a tunnel that you open in your own WSL shell. The AWS connector, CloudTrail and IAM work are later milestones (M4–M7) and are not part of this guide.
 
@@ -292,13 +292,12 @@ Stop here if any check fails. Section 13 lists the usual causes.
 # EC2 (ssh cal-ec2) · no AWS
 sudo apt-get update && sudo apt-get -y upgrade
 sudo apt-get -y install docker.io docker-compose-v2
-sudo usermod -aG docker ubuntu
 echo '{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}' | sudo tee /etc/docker/daemon.json
 sudo systemctl restart docker
 [ -f /var/run/reboot-required ] && sudo reboot      # reconnect with ssh cal-ec2 afterwards
 ```
 
-Then check, after logging in again (so the `docker` group applies):
+The `ubuntu` user is deliberately **not** added to the `docker` group: membership of that group is equivalent to root. Every Docker command on the instance therefore uses `sudo`. Then check:
 
 ```bash
 # EC2 (ssh cal-ec2) · no AWS
@@ -307,7 +306,7 @@ sudo sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|p
                                                   # passwordauthentication no, kbdinteractiveauthentication no,
                                                   # permitrootlogin without-password (or no)
 timedatectl | grep -i synchronized                # System clock synchronized: yes
-docker compose version                            # Docker Compose version v2...
+sudo docker compose version                       # Docker Compose version v2...
 ```
 
 The clock matters: CloudAttackLab and ShopCloud refuse signed integration requests more than 60 seconds apart. Ubuntu's time service and the Amazon Time Sync Service keep it correct.
@@ -331,16 +330,18 @@ scp "/mnt/c/Users/<you>/AppData/Local/Temp/shopcloud-<sha>.tar.gz" cal-ec2:~
 
 ```bash
 # EC2 (ssh cal-ec2) · no AWS
-mkdir -p ~/cal && tar -xzf ~/shopcloud-<sha>.tar.gz -C ~/cal && echo "<sha>" > ~/cal/DEPLOYED_COMMIT
-cd ~/cal/shopcloud
 umask 077
+mkdir -p ~/shopcloud-deploy
+tar -xzf ~/shopcloud-<sha>.tar.gz -C ~/shopcloud-deploy --strip-components=1   # the archive's shopcloud/ folder becomes ~/shopcloud-deploy
+echo "<sha>" > ~/shopcloud-deploy/DEPLOYED_COMMIT
+cd ~/shopcloud-deploy
 python3 -c "import secrets; print('LAB_CONTROL_TOKEN=' + secrets.token_urlsafe(32)); print('INTEGRATION_KEY=' + secrets.token_urlsafe(32)); print('INTEGRATION_INSTANCE_ID=shopcloud-ec2')" > .env
 ls -l .env                                           # -rw------- ubuntu ubuntu
-docker compose up -d --build
-docker compose ps                                    # shopcloud-standalone ... (healthy)
+sudo docker compose up -d --build                    # reads docker-compose.yml and .env in this folder
+sudo docker compose ps                               # shopcloud-standalone ... (healthy)
 ```
 
-The two secrets are created on the instance and stay there; the dashboard is the only other place they go (section 10). Then check:
+ShopCloud lives in `~/shopcloud-deploy/` on the instance: `docker-compose.yml`, `Dockerfile`, `shop/` and `.env` are directly in it. Every later command on the instance runs from there. The two secrets are created on the instance and stay there; the dashboard is the only other place they go (section 10). Then check:
 
 ```bash
 # EC2 (ssh cal-ec2) · no AWS
@@ -348,7 +349,7 @@ curl -s 127.0.0.1:8090/health; echo                                            #
 curl -s -o /dev/null -w '%{http_code}\n' 127.0.0.1:8090/lab/accounts/lab_user  # 403: the M1 account endpoints exist
 sudo ss -ltnp                          # 127.0.0.1:8090 (docker-proxy) for ShopCloud; nothing else on 8090;
                                        # sshd on port 22 (unreachable: no inbound rule); systemd-resolved on 127.0.0.53
-docker compose exec shopcloud-standalone python -c "import urllib.request as u; u.urlopen(u.Request('http://169.254.169.254/latest/api/token', method='PUT', headers={'X-aws-ec2-metadata-token-ttl-seconds': '60'}), timeout=3)"
+sudo docker compose exec shopcloud-standalone python -c "import urllib.request as u; u.urlopen(u.Request('http://169.254.169.254/latest/api/token', method='PUT', headers={'X-aws-ec2-metadata-token-ttl-seconds': '60'}), timeout=3)"
                                        # must FAIL (timeout): with hop limit 1 a container cannot reach instance metadata
 ```
 
@@ -381,7 +382,7 @@ docker exec cloudattacklab-backend-1 python -c "import urllib.request; print(url
 
 | # | Where | Who | Step |
 |---|---|---|---|
-| 1 | WSL (your terminal only) · `cal-tunnel` | you | `ssh cal-ec2 'cat ~/cal/shopcloud/.env'` to read the two secrets. Do not paste them anywhere but the form |
+| 1 | WSL (your terminal only) · `cal-tunnel` | you | `ssh cal-ec2 'grep -E "^(LAB_CONTROL_TOKEN\|INTEGRATION_KEY)=" ~/shopcloud-deploy/.env'` to read the two secrets. Do not paste them anywhere but the form |
 | 2 | Dashboard → Target Management → Register target | admin | Name `shopcloud-ec2`; connection method **Application integration**; URL `http://127.0.0.2:8090`; asset criticality **medium**; the integration key and lab control token from step 1 |
 | 3 | Dashboard | admin | **Verify connection.** Expect instance `shopcloud-ec2`, the ShopCloud version, and five features including `account_control` |
 | 4 | Dashboard | admin | **Verify telemetry** |
@@ -410,7 +411,7 @@ The lab token stays on the instance:
 
 ```bash
 # EC2 (ssh cal-ec2) · no AWS
-cd ~/cal/shopcloud
+cd ~/shopcloud-deploy
 T=$(grep '^LAB_CONTROL_TOKEN=' .env | cut -d= -f2-)
 for p in rate-limit accounts/lab_user accounts/lab_restricted; do
   curl -s -H "X-Lab-Token: $T" "127.0.0.1:8090/lab/$p"; echo
@@ -420,17 +421,38 @@ unset T
 
 Expected: the rate limit has `"enabled": false`; both accounts have `"disabled": false`.
 
-Also note one `request_id` from the D1 evidence and find it in ShopCloud's own log on the instance: `docker compose logs shopcloud-standalone | grep <request_id>`. Report "found", not the line.
+Also note one `request_id` from the D1 evidence and find it in ShopCloud's own log on the instance: `cd ~/shopcloud-deploy && sudo docker compose logs shopcloud-standalone | grep -c <request_id>` (a count of 1 or more means found). Report "found", not the line.
 
 ### 11.2 Check the evidence before anything is committed
 
+Run this in WSL from the repository root (`/mnt/d/.../cloudattacklab-week1`). Only the `ssh` step uses AWS (profile `cal-tunnel`, through `~/.ssh/config`). Nothing here prints a secret value.
+
 ```bash
-# WSL · no AWS (the second command reads the instance's .env through the tunnel profile cal-tunnel)
-python3 tools/check_evidence.py docs/demos/evidence/*.json docs/demos/*.md
-ssh cal-ec2 'cat ~/cal/shopcloud/.env' | python3 tools/check_evidence.py --secrets-stdin docs/demos/evidence/*.json docs/demos/*.md
+# WSL (repository root) · profile cal-tunnel for the ssh step only
+FILES=(evidence/m3/*.json docs/demos/ec2-shopcloud.md docs/demos/README.md docs/aws-ec2-shopcloud.md README.md)
+
+# 1. Pattern scan: identifiers, ARNs, public IPs, tokens, random-looking strings
+python3 tools/check_evidence.py "${FILES[@]}"
+
+# 2. Known-secret scan: the actual secret values, collected in a private temporary file
+umask 077; S=$(mktemp)
+ssh cal-ec2 'grep -E "^(LAB_CONTROL_TOKEN|INTEGRATION_KEY)=" ~/shopcloud-deploy/.env' | sed 's/^/EC2_/' > "$S"
+[ "$(grep -c . "$S")" -eq 2 ] && echo "EC2 secrets read" || echo "EC2 secrets NOT read: the known-secret scan is INCOMPLETE"
+KEEP='^(POSTGRES_PASSWORD|LAB_CONTROL_TOKEN|GF_SECURITY_ADMIN_PASSWORD|CAL_ADMIN_PASSWORD|CAL_SECRET_KEY|INTEGRATION_KEY|DEMO_OPERATOR_PASSWORD|DEMO_APPROVER_PASSWORD)='
+grep -E "$KEEP" .env                   2>/dev/null | sed 's/^/LOCAL_ROOT_/' >> "$S"
+grep -E "$KEEP" shopcloud/.env         2>/dev/null | sed 's/^/LOCAL_SHOP_/' >> "$S"
+grep -E "$KEEP" ~/cal-demo-credentials 2>/dev/null | sed 's/^/DEMO_/'       >> "$S"
+sed 's/=.*//' "$S"                     # the names that will be checked, never the values
+python3 tools/check_evidence.py --secrets-stdin "${FILES[@]}" < "$S"
+rm -f "$S"; unset S KEEP
 ```
 
-Both must end with `nothing found`. The second command compares the files with the instance's actual secrets and never prints them. The scanner looks for account IDs, ARNs, EC2 resource IDs and host names, access-key IDs, public IP addresses, bearer tokens, sensitive JSON fields and random-looking strings. It is a safety net: read every file as well.
+How to read the result:
+- **The EC2 line must say `EC2 secrets read`.** If the SSH connection fails, the scan still runs on the local secrets and can still say `nothing found`, so that result covers only the local secrets. Open the tunnel profile's session (`aws sso login --profile cal-tunnel`) and run it again.
+- **Only secrets are fed in**, filtered by name. `INTEGRATION_INSTANCE_ID` is left out on purpose. It is an identifier, and its value appears in the evidence as the target and lab name, so it would be reported as a leaked secret.
+- **Every value gets a prefix naming its source** (`EC2_`, `LOCAL_ROOT_`, …). The scanner keeps one value per name, so without the prefix a `LAB_CONTROL_TOKEN` read later would silently replace an earlier one, and that one would not be checked.
+- The second scan reports a match by the setting's name only. It never prints the value.
+- **Findings still need a person to read them.** The pattern scan reports account IDs, ARNs, EC2 resource IDs and host names, access-key IDs, public IP addresses, bearer tokens, sensitive JSON fields and random-looking strings. Some are expected: this guide's ARN templates with `<region>`/`<account-id>`, the AWS-managed policy ARN, and the secret-generation command in section 8 are reported but are not leaks. Check every finding at the file and line it gives. Equally, `nothing found` is a safety net, not a proof: read every file as well before committing it.
 
 ## 12. Pause or tear down
 
@@ -442,7 +464,7 @@ Running `docker compose down -v` deletes the Compose project's volumes. **Never 
 
 ```bash
 # EC2 (ssh cal-ec2) · no AWS
-cd ~/cal/shopcloud && docker compose down            # no -v
+cd ~/shopcloud-deploy && sudo docker compose down     # no -v
 ```
 
 ```bash
@@ -450,7 +472,7 @@ cd ~/cal/shopcloud && docker compose down            # no -v
 aws ec2 stop-instances --profile cal-admin --instance-ids "$INSTANCE"
 ```
 
-A stopped instance costs only its volume (section 3). Its public IPv4 address changes when it starts again, which does not matter: the tunnel addresses the instance ID. After a restart, start ShopCloud (`docker compose up -d`), the tunnel, then **Verify connection**.
+A stopped instance costs only its volume (section 3). Its public IPv4 address changes when it starts again, which does not matter: the tunnel addresses the instance ID. After a restart, start ShopCloud (`cd ~/shopcloud-deploy && sudo docker compose up -d`), the tunnel, then **Verify connection**.
 
 ### 12.3 Remove everything (terminate)
 
@@ -491,4 +513,4 @@ Then:
 | Handshake or telemetry refused with `unauthorized` | Clock skew over 60 s, or the wrong key pasted | `timedatectl` on the instance; register a new target name with the right secrets if they were wrong |
 | `capability_missing` for `suspend_test_account` | The deployed ShopCloud predates M1 | Check `/lab/accounts/lab_user` answers 403 (section 8), redeploy, then **Verify connection** |
 | A run or approval is refused `not_authorized` | The authorization expired or its runs are used up | An admin authorizes again (section 10, step 5) |
-| `docker compose up --build` fails to pull | No outbound 443 | Section 4.3 |
+| `sudo docker compose up --build` fails to pull | No outbound 443 | Section 4.3 |

@@ -1,7 +1,13 @@
 """Check demonstration evidence for identifiers and secrets before it is committed.
 
-    python tools/check_evidence.py docs/demos/evidence/*.json docs/demos/*.md
-    ssh cal-ec2 cat ~/cal/shopcloud/.env | python tools/check_evidence.py --secrets-stdin docs/demos/evidence/*.json
+    python tools/check_evidence.py evidence/m3/*.json docs/demos/*.md
+    ssh cal-ec2 'grep -E "^(LAB_CONTROL_TOKEN|INTEGRATION_KEY)=" ~/shopcloud-deploy/.env' \
+        | sed 's/^/EC2_/' | python tools/check_evidence.py --secrets-stdin evidence/m3/*.json docs/demos/*.md
+
+Feed only secret settings, never identifiers such as INTEGRATION_INSTANCE_ID (its value appears in the
+evidence by design). One value is kept per name, so give each source its own prefix (EC2_, LOCAL_, ...)
+when combining several .env files. If ssh fails, the scan has no secrets to check, so it stops with
+exit code 2. docs/aws-ec2-shopcloud.md section 11.2 has the full command, with local secrets as well.
 
 Exit code 0: nothing found. Exit code 1: findings, each printed as file, line (or JSON path), rule and a
 masked excerpt. A matched value is never printed in full, and --secrets-stdin values are never printed
