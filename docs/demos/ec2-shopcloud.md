@@ -139,9 +139,9 @@ What this leaves on the EC2 ShopCloud, as far as the reports show:
 
 ## 6. What these reports do not record
 
-The two run reports are the only evidence of this demonstration. They **do not** show the following. Nothing in this runbook claims any of it.
+The two run reports are the only evidence of this demonstration. They **do not** show the following. Nothing in this runbook claims any of it, except where noted.
 
-- **Requester and separation of duties.** The reports name only the approver (`admin`) of the D1 response, not who requested it. Whether a second person approved, or whether `admin` used the audited override, is in the platform's audit log, not here.
+- **Requester and separation of duties.** The reports name only the approver (`admin`) of the D1 response, not who requested it. The platform's approval record, checked on 12 December 2026, settles this. The D1 `temporary_rate_limit` response was **requested and approved by the same user, `admin`**, through the platform's **audited admin override**. The decision is recorded as `overridden` (role admin) at 15:51:43 on 9 December 2026, with the recorded reason "ytv". It was **not** approved by a second user. This demonstration therefore does not show separation of duties: the override bypassed it, and the platform recorded the bypass. The approval by a second user in the local demonstrations 1 and 2 is unaffected.
 - **A second verification** (`reverify`) of the D1 response.
 - **The audit trail** of the response, and the time and result of the rollback.
 - **The experiment authorization** (who granted it, its scenarios, run budget and expiry), and whether it was revoked afterwards.

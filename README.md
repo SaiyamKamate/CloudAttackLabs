@@ -473,12 +473,26 @@ From the repository root, inside Ubuntu (WSL), with Python 3:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements.txt
-pytest backend/tests        # 566 passed, 3 skipped (PostgreSQL only), 8 deselected (integration)
+pytest backend/tests        # 1168 passed, 4 skipped (PostgreSQL only), 8 deselected (integration)
+pytest scripts/tests        # 17 passed
 pytest shopcloud/tests      # 52 passed
 pytest -m integration       # starts the real lab with Docker; several minutes
 ```
 
-`scripts/test.sh` runs the backend, script (17) and ShopCloud tests and the frontend lint and build; `scripts/test.sh --postgres` also runs the 3 migration tests on a throwaway PostgreSQL. The counts are from 2 December 2026. The 8 Docker integration tests passed the same day, run in an isolated copy of the project (renamed Compose projects and lab port, so the real lab was not touched), with Loki and Falco. For the dashboard's development server, see the [frontend README](frontend/README.md).
+`scripts/test.sh` runs the backend, script and ShopCloud tests and the frontend lint and build; `scripts/test.sh --postgres` also runs the 4 PostgreSQL migration tests on a throwaway PostgreSQL. For the dashboard's development server, see the [frontend README](frontend/README.md).
+
+Latest results, 12 December 2026. Each line is a separate test suite, so the counts must not be added together. The 4 PostgreSQL tests and the 8 integration tests belong to `backend/tests`, but are excluded from its 1168:
+
+| Suite | Result |
+|---|---|
+| Backend unit and API tests (`backend/tests`) | 1168 passed. 4 skipped: the PostgreSQL tests, run separately (next row). 8 deselected: the integration tests |
+| PostgreSQL migration tests (throwaway PostgreSQL 16 container) | 4 passed |
+| Script tests (`scripts/tests`) | 17 passed |
+| ShopCloud tests (`shopcloud/tests`) | 52 passed |
+| Docker integration tests (`pytest -m integration`, against the real local lab) | 7 passed, including Falco. 1 skipped: the Loki test, because the monitoring stack was not running |
+| Frontend lint and production build | Lint clean; build succeeded |
+
+None of these tests use AWS: the AWS IAM lab (demonstration 4) is tested only against simulated AWS responses.
 
 ## Security and safety
 
