@@ -10,3 +10,47 @@
 Demonstrations 1 and 2 were driven by [`tools/run_local_demo.py`](../../tools/run_local_demo.py) through the platform's own API, as two different local test users (operator and approver). Demonstration 3 is recorded by the platform's own run reports, exported from the registered target's lab; [ec2-shopcloud.md section 6](ec2-shopcloud.md#6-what-these-reports-do-not-record) lists what those reports do not show. The tool's registered-target mode (`CAL_DEMO_LAB`, `SHOPCLOUD_URL`) can repeat it with pre-flight checks, a second verification and a check that nothing is left applied ([section 8](ec2-shopcloud.md#8-repeating-the-demonstration)).
 
 Evidence files are JSON exports of what the API returned. They contain no cookies, tokens or passwords. Check every evidence file and runbook with [`tools/check_evidence.py`](../../tools/check_evidence.py) before committing it, and read it as well. For demonstration 3, see [ec2-shopcloud.md section 7](ec2-shopcloud.md#7-evidence-and-redaction-check).
+
+## Screenshots for the submission
+
+The screenshots under `docs/images/` from before December date from 19 November 2026. The ones below, in [`docs/images/demos/`](../images/demos/), were captured on 12 December 2026 from the dashboard (`http://127.0.0.1:5173`, logged in as `admin`). They show the runs, incidents and responses already recorded in the platform: **no scenario, response or approval was run to produce them**, and none was edited.
+
+How they were captured: the browser pane inside the Claude desktop app, with the page rendered at a 1024-pixel-wide viewport (1280 for the target page), saved as PNG at the pane's resolution (800 × 819; the target page 590 × 530, a crop of its card). Each image was checked by eye for passwords, tokens, keys, account IDs, ARNs and public IP addresses. None appears. The only addresses shown are Docker-internal (`172.x`) and loopback (`127.0.0.1`), and the only user names are the lab accounts `admin`, `demo-operator` and `demo-approver`. The PNG files carry no embedded metadata.
+
+### Priority 1
+
+| # | Status | Screenshot | Page | What it shows |
+|---|---|---|---|---|
+| 1 | ☑ | [`d1-local-incident-risk.png`](../images/demos/d1-local-incident-risk.png) | `#/incidents/92e0a33c-b803-40a7-9d7e-4a061cb2b61d` | Demonstration 1 (local): the brute-force incident, open; summary cards (20 events, 1 alert, risk **60 / 100**, response reverted); the start of the attack timeline |
+| 2 | ☑ | [`d1-local-incident-timeline.png`](../images/demos/d1-local-incident-timeline.png) | Same incident, attack timeline | Alert fired, incident opened (risk 60), response requested, **approved by demo-approver**, executed, verified (2 of 7 follow-up logins blocked with 429), reverted, cleanup; risk 60, **HIGH** |
+| 3 | ☑ | [`d1-local-response-history.png`](../images/demos/d1-local-response-history.png) | Same incident, risk history and response panel | `temporary_rate_limit` **requested by demo-operator**; steps approved (demo-approver, approver), execute, verify, verify rollback; risk history 60 → 40 → 60 |
+| 4 | ☑ | [`d2-local-incident-risk.png`](../images/demos/d2-local-incident-risk.png) | `#/incidents/74c5a981-e859-48c8-8975-3ac00c168b5c` | Demonstration 2 (local): the unauthorized-access incident; 8 events, 1 alert, risk **46 / 100**, response rolled back; timeline start |
+| 5 | ☑ | [`d2-local-incident-timeline.png`](../images/demos/d2-local-incident-timeline.png) | Same incident, attack timeline | Alert (8 `authorization_denied` events for `lab_restricted` on `/api/orders`), incident opened (risk 46), `suspend_test_account` requested, **approved by demo-approver**, executed, verified, rollback requested, rolled back and verified, cleanup |
+| 6 | ☑ | [`d2-local-response-history.png`](../images/demos/d2-local-response-history.png) | Same incident, risk history and response panel | `suspend_test_account` **requested by demo-operator**; approved (demo-approver), execute, verify, rollback, verify rollback; risk history 46 → 26 → 46 |
+| 7 | ☑ | [`response-center-approvals.png`](../images/demos/response-center-approvals.png) | `#/responses`, filter **Reverted / rolled back** (table scrolled to the Approval column) | Demonstration 1 and 2 responses **"approved by demo-approver"**; the EC2 response (9 December) **"override by admin"** |
+| 8 | ☑ | [`ec2-target-verified.png`](../images/demos/ec2-target-verified.png) | `#/targets`, the `shopcloud-ec2` card | **Authorized**, **Healthy**; registered, connection verified, telemetry verified; authorized for a controlled experiment (both scenarios, 0/3 runs used, 12 December); every capability supported. Captured through the tunnel to EC2, while the authorization was active |
+| 9 | ☑ | [`d3-ec2-incident-risk.png`](../images/demos/d3-ec2-incident-risk.png) | `#/incidents/c62328f9-8ee0-4f67-9e64-7e9f1a83cc1f`, risk assessment | Demonstration 3 (EC2): risk **60 / 100, HIGH**, with "the asset criticality of target 'shopcloud-ec2'"; risk history; the end of the timeline (incident closed, rollback by admin) |
+| 10 | ☑ | [`d3-ec2-response-history.png`](../images/demos/d3-ec2-response-history.png) | Same incident, response panel | `temporary_rate_limit` requested by admin; steps **overridden (admin, reason "ytv")**, execute, verify, rollback, verify rollback. This is the audited admin override, **not** approval by a second user |
+
+### Priority 2
+
+| # | Status | Screenshot | Page | What it shows |
+|---|---|---|---|---|
+| 11 | ☑ | [`dashboard-overview.png`](../images/demos/dashboard-overview.png) | `#/overview` | Environment health, 91 runs, 89 alerts, 19 open incidents of 89, experiment activity. The active lab selector shows `shopcloud-demo`, whose URL is `127.0.0.1:8090`: at capture time the local standalone ShopCloud was **stopped** and the tunnel to EC2 held that port, so the "ShopCloud healthy" tile was answered by the **EC2 ShopCloud** through the tunnel, not by the local standalone service |
+| 12 | ☑ | [`incident-history.png`](../images/demos/incident-history.png) | `#/incidents` | The incident list, newest first: both EC2 incidents (9 December), then the demonstration 2 incident `74c5a981`, the first demonstration 2 attempt `2d61a35b` (the defective plan, recorded in `demo2-first-attempt-plan-defect-20261202.json`), and the demonstration 1 incident `92e0a33c` (2 December), with status and risk score |
+| 13 | ☑ | [`d3-ec2-unauthorized-access-incident.png`](../images/demos/d3-ec2-unauthorized-access-incident.png) | `#/incidents/cbc4000d-681d-41da-8a66-f9f5be5725b0` | EC2 unauthorized access: risk **46 / 100**, open, response **"none requested"**; events received through the integration feed (`integration:shopcloud:…`) |
+| 14 | ☑ | [`d1-local-run-report.png`](../images/demos/d1-local-run-report.png) | `#/runs/6052ae7f-0b57-4a9b-a251-9dd582545ce1` | The demonstration 1 run report: cleaned up, 21 s, lab `evaluation`, parameters. "Generated 12/12/2026" is when the page built the report, not when the run happened |
+| 15 | ☑ | [`d3-ec2-incident-timeline.png`](../images/demos/d3-ec2-incident-timeline.png) | `#/incidents/c62328f9-8ee0-4f67-9e64-7e9f1a83cc1f`, top | Extra: the EC2 brute-force incident's summary and timeline, with events received through the integration feed (`integration:shopcloud:…`) |
+
+### Priority 3: not captured (optional)
+
+| # | Status | File | Page | Must be visible |
+|---|---|---|---|---|
+| 16 | ☐ | `d2-local-alert-evidence.png` | `#/alerts`, the demonstration 2 alert | The rule and its supporting events |
+| 17 | ☐ | `d3-ec2-run-report.png` | `#/runs/4809316c-8e57-4e68-8356-0a9178f5a800` | The EC2 run completed, with the target `shopcloud-ec2` |
+
+Notes:
+
+- **Approval flow.** Approval by a second user is shown by the **local** demonstrations only (screenshots 2, 3, 5, 6 and 7, 2 December: `demo-operator` requested, `demo-approver` approved). The EC2 response of 9 December was an audited admin override by one user (screenshots 7 and 10). No "pending approval" screenshot exists: it would need a new run and response. The approver's refused self-approval attempt is recorded in the demonstration 1 and 2 evidence files (`self_approval_attempt`).
+- **Demonstration 4 has no screenshots.** It has not been run in AWS. Do not present any screenshot as demonstration 4 evidence.
+- **Resolution.** The images are limited by the browser pane's size (800 pixels wide). For larger images, recapture them with the pane widened.
