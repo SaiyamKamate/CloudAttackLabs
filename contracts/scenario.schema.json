@@ -6,6 +6,7 @@
         "login_endpoint",
         "protected_resource",
         "rate_limit_control",
+        "account_control",
         "container_target",
         "falco"
       ],
@@ -69,7 +70,8 @@
         "application",
         "docker",
         "falco",
-        "platform"
+        "platform",
+        "cloud"
       ],
       "title": "EventSource",
       "type": "string"
@@ -84,6 +86,7 @@
         "container_started",
         "container_stopped",
         "suspicious_process",
+        "iam_policy_changed",
         "scenario_started",
         "scenario_finished",
         "response_executed",
@@ -194,7 +197,9 @@
       "enum": [
         "http_health",
         "container_running",
-        "test_account"
+        "test_account",
+        "aws_identity",
+        "iam_lab_baseline"
       ],
       "title": "PrerequisiteCheck",
       "type": "string"
@@ -244,8 +249,10 @@
     "ResponseActionType": {
       "enum": [
         "temporary_rate_limit",
+        "suspend_test_account",
         "stop_container",
-        "isolate_container"
+        "isolate_container",
+        "quarantine_iam_role"
       ],
       "title": "ResponseActionType",
       "type": "string"
@@ -254,7 +261,8 @@
       "enum": [
         "application",
         "container",
-        "observation"
+        "observation",
+        "cloud"
       ],
       "title": "ScenarioType",
       "type": "string"

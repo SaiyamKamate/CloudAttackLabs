@@ -37,7 +37,9 @@ AUTOMATIC = {
     RiskTrigger.response_verified.value,
     RiskTrigger.response_reverted.value,
     RiskTrigger.response_rolled_back.value,
+    RiskTrigger.response_reverified.value,
 }
+AWS_LAB_ENVIRONMENT = "aws"  # app/cloud_lab/constants.py LAB_ENVIRONMENT (not imported: no AWS code here)
 UNDONE = (ResponseStatus.reverted.value, ResponseStatus.rolled_back.value)
 
 
@@ -113,6 +115,9 @@ class RiskEngine:
             target = self.session.scalars(select(Target).where(Target.lab_id == lab.id)).first()
             if target is not None:
                 return (target.criticality or "medium"), f"target '{target.name}'"
+        if lab is not None and lab.environment == AWS_LAB_ENVIRONMENT:
+            # The same weight as the bundled lab: a sandbox role inside a permissions boundary.
+            return default, "the AWS IAM lab's sandbox role"
         return default, "the bundled lab"
 
     # --- assess and store ------------------------------------------------------------------

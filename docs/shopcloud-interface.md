@@ -35,7 +35,7 @@ All bodies are JSON.
 | Endpoint | Request | Responses |
 |---|---|---|
 | `GET /health` | none | `200 {"status": "ok"}` |
-| `POST /api/login` | `{"username": "...", "password": "..."}` | `200 {"token": "...", "username": "...", "role": "..."}` · `401 {"error": "invalid_credentials"}` · `429 {"error": "too_many_attempts"}` when the rate limit blocks it |
+| `POST /api/login` | `{"username": "...", "password": "..."}` | `200 {"token": "...", "username": "...", "role": "..."}` · `401 {"error": "invalid_credentials"}` · `403 {"error": "account_disabled"}` for a suspended account, whatever the password · `429 {"error": "too_many_attempts"}` when the rate limit blocks it |
 | `GET /api/orders` | Header `Authorization: Bearer <token>` | `200 {"orders": [...]}` for role `user` · `403 {"error": "forbidden"}` for role `restricted` · `401 {"error": "not_authenticated"}` with no or a bad token |
 
 ## 4. Lab control endpoints
@@ -46,9 +46,14 @@ The platform uses these for response actions and cleanup. Every request must car
 |---|---|---|
 | `GET /lab/rate-limit` | none | `200` with the current settings |
 | `POST /lab/rate-limit` | `{"enabled": true, "max_attempts": 5, "window_seconds": 60}` | Saves the settings and returns them. `422` if they are invalid |
-| `POST /lab/reset` | none | Restores the baseline: rate limit off, all tokens cleared, test data restored. `200 {"status": "reset"}` |
+| `POST /lab/reset` | none | Restores the baseline: rate limit off, all tokens cleared, every account enabled, test data restored. `200 {"status": "reset"}` |
+| `GET /lab/accounts/<username>` | none | `200 {"username", "role", "disabled", "active_sessions"}` for a test account of section 2; `404 {"error": "not_a_test_account"}` for any other name |
+| `POST /lab/accounts/<username>/disable` | none | Suspends the test account and revokes every session it holds. `200` with the state above plus `sessions_revoked` |
+| `POST /lab/accounts/<username>/enable` | none | Enables the test account again (sessions are not restored). `200` with the state above |
 
 Rate limit rule: it is **off at baseline**. When on, each source IP may make `max_attempts` login attempts per `window_seconds`. Further attempts get `429` until the window passes.
+
+Account rule: every account is **enabled at baseline**. Only the test accounts of section 2 can be suspended. The three `/lab/accounts` endpoints are needed only for the `suspend_test_account` response (handshake capability `account_control`); a target without them still runs every scenario.
 
 ## 5. Log format
 
@@ -81,6 +86,10 @@ One JSON object per line on stdout, for every request to `/api/*` and `/lab/*`.
 | `access_denied` | Protected resource or lab endpoint returned 401/403 | `authorization_denied` |
 | `rate_limit_changed` | Rate limit settings changed | `config_changed` |
 | `lab_reset` | Baseline restored | `config_changed` |
+| `account_disabled`, `account_enabled` | A test account suspended or enabled again | `config_changed` |
+| `login_account_disabled` | Login refused with 403 because the account is suspended | `other` |
+
+`rate_limit_changed`, `lab_reset`, `account_disabled` and `account_enabled` record the platform's own control calls; CloudAttackLab never stores them as a run's evidence.
 
 ## 6. Integration API (v1)
 
@@ -108,7 +117,7 @@ Every answer to a correctly signed request, including a 422, carries `X-CAL-Resp
 | `POST /integration/v1/telemetry/test` | `{"nonce": "<16–64 chars>"}` | Writes one `integration_test` event whose `test_nonce` is that nonce. Answers `{"status": "emitted", "seq", "request_id"}` |
 | `GET /integration/v1/events` | Query: `since` (ISO 8601, optional), `after_seq` (default 0), `limit` (1–1000, default 500) | `{"events": [...], "next_seq", "truncated", "latest_seq"}`, oldest first |
 
-CloudAttackLab requires the capabilities `login_endpoint`, `rate_limit_control` and `telemetry_feed_v1`.
+CloudAttackLab requires the capabilities `login_endpoint`, `rate_limit_control` and `telemetry_feed_v1`. `protected_resource` is needed by `unauthorized_resource_access`, and `account_control` by its `suspend_test_account` response; ShopCloud lists all five.
 
 ### Event records (`shopcloud.security_event/1`)
 

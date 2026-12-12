@@ -228,6 +228,19 @@ def _run_text(row: AuditLog) -> str:
         done = ", ".join(detail.get("steps_done") or []) or "none"
         failed = ", ".join(detail.get("steps_failed") or {})
         text = f"Cleanup ({detail.get('trigger', 'manual')}) ran. Steps done: {done}."
-        return text + (f" Steps failed: {failed}." if failed else "")
+        text += f" Steps failed: {failed}." if failed else ""
+        iam = (detail.get("cloud") or {}).get("reset_iam_lab_role")
+        if isinstance(iam, dict):  # the AWS IAM lab: where the fixed cleanup stopped
+            text += (f" Lab role: {iam.get('stage')}; AWSDenyAll "
+                     f"{'attached' if iam.get('quarantined') else 'not attached'}; baseline "
+                     f"{'verified' if iam.get('baseline_ok') else 'not verified'}.")
+            if iam.get("independent_quarantine"):
+                text += (" AWSDenyAll was not attached by the platform, so it was left in place for its owner;"
+                         " no run can start until it is removed.")
+            if iam.get("cause") == "ownership_pending":
+                text += " Whether AWSDenyAll is the platform's is not settled in CloudTrail yet: retry the cleanup later."
+            if iam.get("requires_manual"):
+                text += " Manual intervention required; no AWS IAM lab run can start until recovery is verified."
+        return text
     text = f"Scenario finished: {detail.get('outcome', 'unknown')}."
     return text + (f" Error: {detail['error']}" if detail.get("error") else "")

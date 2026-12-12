@@ -152,7 +152,7 @@ def test_raw_record_is_kept_as_evidence(session):
 )
 def test_schema_1_1_context_comes_from_the_record(event_name, outcome):
     event = normalize(record(event_name), ctx())
-    assert event.schema_version == "1.1"
+    assert event.schema_version == "1.2"  # 1.2 (D4) adds only a source and an event type
     assert (event.provider, event.actor, event.action, event.outcome) == ("local", "lab_user", "POST /api/login", outcome)
     assert event.synthetic is False and event.cloud_account is None and event.region is None
 

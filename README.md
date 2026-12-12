@@ -440,6 +440,9 @@ These results come from one machine and from scenarios that were designed togeth
 | [ShopCloud](shopcloud/README.md) | Running ShopCloud on its own (port 8090) and connecting it through Target Management |
 | [Presentation integration plan](docs/architecture/PRESENTATION_INTEGRATION_PLAN.md) | The design for connecting an independent ShopCloud: registration, authorization, signed telemetry, security controls |
 | [Evaluation results](docs/evaluation-results.md) | Measurements of 17 November 2026, with threats to validity and how to repeat them |
+| [Mini-project demonstrations](docs/demos/README.md) | Runbooks and recorded evidence: the local demonstrations (authentication abuse, unauthorized access with account suspension); demonstration 3, the same scenarios against ShopCloud on AWS EC2 (completed); demonstration 4, AWS IAM via CloudTrail (not started) |
+| [AWS IAM lab](docs/aws-iam-lab.md) | Demonstration 4 design (local implementation; off by default, nothing created in AWS): IAM templates, the opt-in `docker-compose.aws.yml`, read-only credentials, policy-simulator checks, and the [controlled live-test checklist](docs/aws-live-test-checklist.md) |
+| [ShopCloud on AWS EC2](docs/aws-ec2-shopcloud.md) | Deploying ShopCloud to a sandbox EC2 instance with no inbound ports, reached through an SSH-over-SSM tunnel on `127.0.0.2:8090`; IAM, hardening, costs and teardown |
 | [Audit, November 2026](docs/audit-2026-11.md) | The independent audit of 16 November 2026 (a record of that day) |
 | [Frontend](frontend/README.md) | The dashboard's pages, structure and data sources |
 
@@ -458,7 +461,7 @@ These results come from one machine and from scenarios that were designed togeth
 | `rules/` | Detection rules (YAML) |
 | `monitoring/` | Alloy's configuration and Grafana's provisioning and dashboard |
 | `contracts/` | JSON Schema copies of the event and scenario formats (`backend/scripts/export_schemas.py`) |
-| `tools/` | `check_shopcloud.py`, `evaluate.py`, `benign_traffic.py`, `evaluation_charts.py` |
+| `tools/` | `check_shopcloud.py`, `evaluate.py`, `benign_traffic.py`, `evaluation_charts.py`, `run_local_demo.py` |
 | `mock_shopcloud/` | A small in-memory stand-in with ShopCloud's interface; not used by the lab |
 | `evaluation/results/` | Raw results of the evaluation |
 | `docs/` | The documentation above, and its screenshots (`docs/images/`) |
@@ -470,12 +473,12 @@ From the repository root, inside Ubuntu (WSL), with Python 3:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements.txt
-pytest backend/tests        # 260 passed, 8 deselected (the integration tests)
-pytest shopcloud/tests      # 22 passed
+pytest backend/tests        # 566 passed, 3 skipped (PostgreSQL only), 8 deselected (integration)
+pytest shopcloud/tests      # 52 passed
 pytest -m integration       # starts the real lab with Docker; several minutes
 ```
 
-The `backend/tests` and `shopcloud/tests` counts are from 18 November 2026; `pytest -m integration` was last run by the November 2026 audit (8 passed). For the dashboard's development server, see the [frontend README](frontend/README.md).
+`scripts/test.sh` runs the backend, script (17) and ShopCloud tests and the frontend lint and build; `scripts/test.sh --postgres` also runs the 3 migration tests on a throwaway PostgreSQL. The counts are from 2 December 2026. The 8 Docker integration tests passed the same day, run in an isolated copy of the project (renamed Compose projects and lab port, so the real lab was not touched), with Loki and Falco. For the dashboard's development server, see the [frontend README](frontend/README.md).
 
 ## Security and safety
 
@@ -514,6 +517,8 @@ Limitations of version 1.0 include:
 
 **Planned for version 2 (not implemented):** AI-assisted incident analysis, and an attack-chain visualization (version 1.0 has a chronological timeline per incident, not a graph of the attack's steps). Neither exists in the code today.
 
-**Deferred or out of scope:** Kubernetes and cloud (AWS, Azure, GCP) adapters (planned: see the [roadmap](docs/architecture/PHASE0_AUDIT_AND_ROADMAP.md)), machine learning, Prometheus, the `isolate_container` response, and PDF export of reports.
+**AWS (partial):** a ShopCloud on AWS EC2 can be registered as an external target and was demonstrated on 9 December 2026 ([demonstration 3](docs/demos/ec2-shopcloud.md)). The AWS IAM lab with CloudTrail detection (demonstration 4) is implemented locally and tested with simulated AWS only; it has not been run in AWS ([aws-iam-lab.md](docs/aws-iam-lab.md)).
+
+**Deferred or out of scope:** Kubernetes, Azure and GCP adapters, a general AWS adapter beyond the two above (planned: see the [roadmap](docs/architecture/PHASE0_AUDIT_AND_ROADMAP.md)), machine learning, Prometheus, the `isolate_container` response, and PDF export of reports.
 
 See [known limitations](docs/known-limitations.md) for each item and why.

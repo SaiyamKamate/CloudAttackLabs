@@ -48,10 +48,13 @@ class ResponseManager:
         settings=None,
         client_factory=None,
         user: Optional[User] = None,
+        aws_clients=None,
+        aws_sleep=None,
     ) -> None:
         self.response_engine = ResponseEngine(
             session, engine, target_clients, lab_adapter=adapter, container_targets=container_targets,
-            settings=settings, client_factory=client_factory, user=user, actor=actor,
+            settings=settings, client_factory=client_factory, user=user, actor=actor, aws_clients=aws_clients,
+            aws_sleep=aws_sleep,
         )
         if user is None:
             # Callers without a user (scripts, older tests) act with the approver role they were checked for.

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from .auth.deps import require_viewer
 from .auth.router import router as auth_router
+from .cloud_lab.router import router as cloud_lab_router
 from .config import get_settings
 from .db import get_session
 from .lab_manager.router import get_adapter
@@ -88,7 +89,7 @@ def create_app() -> FastAPI:
     signed_in = [Depends(require_viewer)]
     for router in (
         labs_router, scenarios_router, observability_router, incidents_router,
-        responses_router, reports_router, targets_router, risk_router, response_engine_router,
+        responses_router, reports_router, targets_router, risk_router, response_engine_router, cloud_lab_router,
     ):
         app.include_router(router, prefix=API_PREFIX, dependencies=signed_in)
     return app

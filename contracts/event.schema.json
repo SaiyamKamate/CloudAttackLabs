@@ -5,7 +5,8 @@
         "application",
         "docker",
         "falco",
-        "platform"
+        "platform",
+        "cloud"
       ],
       "title": "EventSource",
       "type": "string"
@@ -20,6 +21,7 @@
         "container_started",
         "container_stopped",
         "suspicious_process",
+        "iam_policy_changed",
         "scenario_started",
         "scenario_finished",
         "response_executed",
@@ -124,7 +126,7 @@
       "type": "string"
     },
     "schema_version": {
-      "default": "1.1",
+      "default": "1.2",
       "title": "Schema Version",
       "type": "string"
     },
@@ -230,7 +232,7 @@
         }
       ],
       "default": null,
-      "description": "Where the target runs: 'local' today; 'aws', 'kubernetes' later.",
+      "description": "Where the target runs: 'local' or 'aws'; 'kubernetes' later.",
       "title": "Provider"
     },
     "actor": {
@@ -244,7 +246,7 @@
         }
       ],
       "default": null,
-      "description": "The principal that acted: a user name, later an IAM ARN.",
+      "description": "The principal that acted: a user name, or an IAM principal's short name (never an ARN).",
       "title": "Actor"
     },
     "action": {

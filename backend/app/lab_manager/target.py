@@ -51,6 +51,11 @@ class TargetClient(Protocol):
         self, enabled: bool, max_attempts: Optional[int] = None, window_seconds: Optional[int] = None
     ) -> Optional[dict[str, Any]]: ...
     def get_rate_limit(self) -> dict[str, Any]: ...
+    def get_account(self, username: str) -> dict[str, Any]: ...
+    def set_account_disabled(self, username: str, disabled: bool) -> dict[str, Any]: ...
+
+
+ACCOUNT_FIELDS = ("username", "disabled", "active_sessions")
 
 
 class HttpTargetClient:
@@ -194,3 +199,40 @@ class HttpTargetClient:
         except ValueError:
             saved = None
         return saved if isinstance(saved, dict) else None
+
+    def get_account(self, username: str) -> dict[str, Any]:
+        """GET /lab/accounts/<username>: whether a test account is suspended (read-only).
+
+        Used by the suspend_test_account response to capture, preview and verify.
+        """
+        return self._account("GET", f"/lab/accounts/{username}")
+
+    def set_account_disabled(self, username: str, disabled: bool) -> dict[str, Any]:
+        """POST /lab/accounts/<username>/disable or /enable. Returns the account's new state.
+
+        Disabling also revokes every session of the account.
+        """
+        return self._account("POST", f"/lab/accounts/{username}/{'disable' if disabled else 'enable'}")
+
+    def _account(self, method: str, path: str) -> dict[str, Any]:
+        url = f"{self.base_url}{path}"
+        headers = {"X-Lab-Token": self._token}
+        try:
+            if method == "GET":
+                response = self._get(url, headers=headers, timeout=self._timeout)
+            else:
+                response = self._post(url, headers=headers, timeout=self._timeout)
+        except httpx.HTTPError as exc:
+            raise TargetError(f"{method} {path} failed: {type(exc).__name__}: {exc}") from exc
+        if response.status_code != 200:
+            raise TargetError(f"{method} {path} returned HTTP {response.status_code}")
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise TargetError(f"{method} {path} did not return JSON") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("disabled"), bool):
+            raise TargetError(f"{method} {path} returned an unexpected body")
+        result = {key: data.get(key) for key in ACCOUNT_FIELDS}
+        if "sessions_revoked" in data:
+            result["sessions_revoked"] = data.get("sessions_revoked")
+        return result

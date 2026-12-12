@@ -1,0 +1,155 @@
+{
+  "report_version": "1.0",
+  "generated_at": "2026-12-09T16:00:32.364671Z",
+  "lab": {
+    "id": "8c974b5e-8356-4bb4-ba17-73ccf7aace1d",
+    "name": "shopcloud-ec2 (external)",
+    "target": "shopcloud-ec2",
+    "environment": "external",
+    "status": "running"
+  },
+  "scenario": {
+    "id": "authentication_abuse",
+    "version": "1.0.0",
+    "definition_available": true,
+    "name": "Repeated Failed Login Attempts",
+    "category": "authentication",
+    "description": "Sends a bounded number of invalid login attempts to the ShopCloud test login endpoint and checks that the repeated failures are detected.",
+    "target": "shopcloud",
+    "type": "application"
+  },
+  "run": {
+    "id": "4809316c-8e57-4e68-8356-0a9178f5a800",
+    "status": "completed",
+    "parameters": {
+      "username": "lab_user",
+      "attempts": 20,
+      "interval_seconds": 1
+    },
+    "started_at": "2026-12-09T15:39:33.485942Z",
+    "finished_at": "2026-12-09T15:40:09.125785Z",
+    "duration_seconds": 35.64,
+    "error": null
+  },
+  "script_summary": {
+    "scenario": "authentication_abuse",
+    "target": "http://127.0.0.1:8090",
+    "username": "lab_user",
+    "attempts_sent": 20,
+    "unauthorized_401": 20,
+    "rate_limited_429": 0,
+    "other": 0,
+    "errors": 0
+  },
+  "telemetry": {
+    "expected": [
+      {
+        "source": "application",
+        "event_type": "authentication_failure",
+        "expected_min_count": 10,
+        "collected_count": 20,
+        "met": true
+      }
+    ],
+    "all_expected_met": true,
+    "collected_total": 20,
+    "collected_by_type": [
+      {
+        "source": "application",
+        "event_type": "authentication_failure",
+        "count": 20
+      }
+    ]
+  },
+  "detection": {
+    "rule": "repeated_failed_logins",
+    "threshold": 10,
+    "window_seconds": 60,
+    "rules": [
+      {
+        "rule": "repeated_failed_logins",
+        "threshold": 10,
+        "window_seconds": 60,
+        "taken_from": "scenario authentication_abuse"
+      }
+    ]
+  },
+  "alerts": [
+    {
+      "id": "285b6006-a4be-4f1e-8995-9344912c1e22",
+      "rule_id": "repeated_failed_logins",
+      "severity": "medium",
+      "title": "Repeated failed logins from one source (source_ip=172.18.0.1)",
+      "description": "20 authentication_failure events from source_ip=172.18.0.1 within 30s (threshold 10 in 60s).",
+      "incident_id": "c62328f9-8ee0-4f67-9e64-7e9f1a83cc1f",
+      "event_count": 20,
+      "first_event_at": "2026-12-09T15:39:33.715000Z",
+      "last_event_at": "2026-12-09T15:40:04.544000Z",
+      "created_at": "2026-12-09T15:40:09.060971Z",
+      "threshold_crossed_at": "2026-12-09T15:39:48.198000Z",
+      "threshold_event_id": "d67e94b7-8133-4b3b-bfb7-fb27d3852ee6",
+      "threshold_event_reference": "integration:shopcloud:a2099887-00aa-4744-8605-6f6070d2f244",
+      "detection_latency_seconds": 20.863
+    }
+  ],
+  "incidents": [
+    {
+      "id": "c62328f9-8ee0-4f67-9e64-7e9f1a83cc1f",
+      "title": "Repeated Failed Login Attempts (authentication_abuse): source 172.18.0.1",
+      "status": "closed",
+      "correlation_key": "run:4809316c-8e57-4e68-8356-0a9178f5a800|resource:shopcloud|ip:172.18.0.1",
+      "risk_score": 60,
+      "risk_explanation": "Risk score: 60 out of 100.\nLevel: high.\n+40: the highest alert severity is medium.\n+20: 10 event(s) over the detection threshold of 10 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of target 'shopcloud-ec2' is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\n+0: a response action (temporary_rate_limit) was verified as working, but it was reverted by rollback by admin, so it no longer lowers the score (it gave -20 while it was applied).\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk.",
+      "alert_ids": [
+        "285b6006-a4be-4f1e-8995-9344912c1e22"
+      ]
+    }
+  ],
+  "responses": [
+    {
+      "id": "7236e2d4-b663-4812-b712-a4fff77f56be",
+      "incident_id": "c62328f9-8ee0-4f67-9e64-7e9f1a83cc1f",
+      "action": "temporary_rate_limit",
+      "parameters": {
+        "max_attempts": 5,
+        "window_seconds": 60
+      },
+      "status": "rolled_back",
+      "requested_at": "2026-12-09T15:51:32.984568Z",
+      "decided_at": "2026-12-09T15:51:43.168775Z",
+      "decided_by": "admin",
+      "executed_at": "2026-12-09T15:51:44.304018Z",
+      "verified_at": "2026-12-09T15:51:48.427045Z",
+      "verification_result": {
+        "check": "login_returns_429",
+        "passed": true,
+        "sent": {
+          "request": "POST /api/login",
+          "username": "lab_user",
+          "password": "deliberately wrong (never a real one)",
+          "attempts": 7,
+          "max_attempts": 5
+        },
+        "received": {
+          "statuses": [
+            401,
+            401,
+            401,
+            401,
+            401,
+            429,
+            429
+          ],
+          "blocked_429": 2,
+          "expected_blocked": 2,
+          "blocked_beyond_limit": 2
+        }
+      }
+    }
+  ],
+  "post_run_verification": null,
+  "cleanup": {
+    "status": "not_run",
+    "runs": []
+  }
+}

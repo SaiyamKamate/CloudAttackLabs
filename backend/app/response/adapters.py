@@ -21,7 +21,12 @@ from typing import Any, Callable, Optional
 from ..lab_manager.adapter import LabAdapter, LabAdapterError
 from ..lab_manager.container import TargetRefused, check_test_container
 from ..lab_manager.target import TargetClient, TargetError
-from ..response_manager.verification import WRONG_PASSWORD, container_not_running, login_returns_429
+from ..response_manager.verification import (
+    WRONG_PASSWORD,
+    container_not_running,
+    login_refused_account_disabled,
+    login_returns_429,
+)
 from .catalog import ActionSpec
 from .errors import ResponseRefused
 
@@ -43,6 +48,7 @@ class ActionContext:
     container_id: Optional[str] = None      # from the incident's evidence
     username: str = "lab_user"              # the scenario's test account, for verification logins
     sleep: Callable[[float], None] = time.sleep
+    aws: Optional[Any] = None               # the AWS IAM lab only (aws_adapter.AwsActionContext)
 
 
 @dataclass
@@ -84,6 +90,10 @@ class ResponseAdapter(ABC):
     @abstractmethod
     def verify_rollback(self, spec: ActionSpec, parameters: dict[str, Any], pre_state: dict[str, Any],
                         ctx: ActionContext) -> Outcome: ...
+
+    def check_rollback(self, spec: ActionSpec, parameters: dict[str, Any], pre_state: dict[str, Any],
+                       ctx: ActionContext) -> None:
+        """Refuse (ResponseRefused) before anything is recorded or changed. Default: nothing to check."""
 
 
 class ShopCloudRateLimitAdapter(ResponseAdapter):
@@ -166,6 +176,106 @@ class ShopCloudRateLimitAdapter(ResponseAdapter):
             if probe.status_code is None:
                 return Outcome(INCONCLUSIVE, detail)
             same = probe.status_code != 429
+        return Outcome(PASSED if same else FAILED, detail)
+
+
+class ShopCloudAccountAdapter(ResponseAdapter):
+    """suspend_test_account on ShopCloud (bundled lab or registered target), through /lab/accounts.
+
+    The account always comes from the incident's evidence (parameters["username"], set by the
+    engine), never from a request; ShopCloud itself only lets its seeded test accounts change.
+    """
+
+    kind = "shopcloud_account"
+    actions = ("suspend_test_account",)
+
+    def resource_key(self, spec, parameters, ctx):
+        return f"shopcloud:{ctx.lab_id}:account:{parameters.get('username')}"
+
+    def target_ref(self, spec, parameters, ctx):
+        return {"lab_id": ctx.lab_id, "lab": ctx.lab_name, "target": ctx.target_name,
+                "registered": ctx.registered, "account": parameters.get("username")}
+
+    def _client(self, ctx: ActionContext) -> TargetClient:
+        if ctx.client is None:
+            raise ResponseRefused(409, "unknown_target", f"'{ctx.target_name}' has no HTTP control client.")
+        return ctx.client
+
+    @staticmethod
+    def _username(parameters) -> str:
+        username = parameters.get("username")
+        if not isinstance(username, str) or not username:
+            raise ResponseRefused(409, "no_account", "suspend_test_account needs the account from the evidence.")
+        return username
+
+    def validate(self, spec, parameters, ctx):
+        self._client(ctx)
+        self._username(parameters)
+
+    def capture_state(self, spec, parameters, ctx):
+        return {"account": self._client(ctx).get_account(self._username(parameters))}
+
+    def preview(self, spec, parameters, ctx):
+        username = self._username(parameters)
+        try:
+            current = self._client(ctx).get_account(username)
+            before = (f"{'suspended' if current['disabled'] else 'enabled'}, "
+                      f"{current.get('active_sessions')} active session(s)")
+        except (TargetError, AttributeError) as exc:
+            current, before = None, f"could not be read now ({exc})"
+        return {
+            "resource": f"test account '{username}' on ShopCloud of "
+                        f"{'registered target' if ctx.registered else 'lab'} '{ctx.target_name}' (lab {ctx.lab_name})",
+            "current_state": before,
+            "change": f"suspend '{username}': every login is refused and every session it holds is revoked",
+            "request": f"POST /lab/accounts/{username}/disable",
+            "current": current,
+        }
+
+    def execute(self, spec, parameters, ctx):
+        username = self._username(parameters)
+        saved = self._client(ctx).set_account_disabled(username, True)
+        return {"request": f"POST /lab/accounts/{username}/disable", "sent": {"username": username},
+                "target_saved": saved}
+
+    def verify(self, spec, parameters, ctx):
+        try:
+            result = login_refused_account_disabled(self._client(ctx), username=self._username(parameters))
+        except TargetError as exc:
+            return Outcome(INCONCLUSIVE, {"check": "login_refused_account_disabled", "passed": False,
+                                          "error": str(exc)})
+        if result["received"]["login_status"] is None:
+            return Outcome(INCONCLUSIVE, {**result, "passed": False,
+                                          "reason": "the verification login got no answer"})
+        return Outcome(PASSED if result["passed"] else FAILED, result)
+
+    def rollback(self, spec, parameters, pre_state, ctx):
+        username = self._username(parameters)
+        before = pre_state.get("account") or {}
+        if not isinstance(before.get("disabled"), bool):
+            raise ResponseRefused(409, "rollback_state_unknown", "The account's state before execution was not captured.")
+        saved = self._client(ctx).set_account_disabled(username, before["disabled"])
+        action = "disable" if before["disabled"] else "enable"
+        return {"request": f"POST /lab/accounts/{username}/{action}", "sent": {"disabled": before["disabled"]},
+                "target_saved": saved}
+
+    def verify_rollback(self, spec, parameters, pre_state, ctx):
+        username = self._username(parameters)
+        expected = (pre_state.get("account") or {}).get("disabled")
+        client = self._client(ctx)
+        try:
+            now = client.get_account(username)
+        except TargetError as exc:
+            return Outcome(INCONCLUSIVE, {"check": "account_restored", "error": str(exc)})
+        detail: dict[str, Any] = {"check": "account_restored", "expected_disabled": expected, "found": now}
+        same = now.get("disabled") == expected
+        if same and expected is False:
+            # Enabled again: a wrong login must be refused as a wrong password (401), not as suspended (403).
+            probe = client.login(username, WRONG_PASSWORD)
+            detail["probe"] = {"request": "POST /api/login", "status": probe.status_code}
+            if probe.status_code is None:
+                return Outcome(INCONCLUSIVE, detail)
+            same = probe.status_code == 401
         return Outcome(PASSED if same else FAILED, detail)
 
 
@@ -265,8 +375,12 @@ class DockerTestContainerAdapter(ResponseAdapter):
         return Outcome(PASSED if info.running else FAILED, detail)
 
 
+from .aws_adapter import AwsIamQuarantineAdapter  # noqa: E402  (it builds on the classes above)
+
 ADAPTERS: dict[str, ResponseAdapter] = {
-    adapter.kind: adapter for adapter in (ShopCloudRateLimitAdapter(), DockerTestContainerAdapter())
+    adapter.kind: adapter
+    for adapter in (ShopCloudRateLimitAdapter(), ShopCloudAccountAdapter(), DockerTestContainerAdapter(),
+                    AwsIamQuarantineAdapter())
 }
 
 

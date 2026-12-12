@@ -77,7 +77,11 @@ def test_scenario_file_is_valid_under_the_existing_schema():
         5,
         60,
     )
-    assert scenario.response is None
+    # Since the mini-project M1: suspend the probing account, taken from the evidence (no parameters).
+    assert scenario.response.action == "suspend_test_account"
+    assert scenario.response.parameters == {}
+    assert scenario.response.requires_approval is True
+    assert scenario.response.verification.check == "login_refused_account_disabled"
     assert scenario.cleanup.steps == ["reset_target_state"]
 
 
@@ -389,9 +393,13 @@ def test_run_raises_the_alert_and_records_the_verification(client, rdb, adapter,
     assert len(detail["events"]) == 8
     assert {e["event_type"] for e in detail["events"]} == {"authorization_denied"}
 
-    # No response action is defined for this scenario.
-    refused = client.post(f"{API}/incidents/{alerts[0]['incident_id']}/responses")
-    assert refused.status_code == 409 and refused.json()["error"] == "no_response_defined"
+    # The scenario's response suspends the account the evidence shows probing; it waits for approval.
+    requested = client.post(f"{API}/incidents/{alerts[0]['incident_id']}/responses")
+    assert requested.status_code == 201, requested.text
+    body = requested.json()
+    assert body["action"] == "suspend_test_account" and body["status"] == "pending_approval"
+    assert body["parameters"] == {"username": "lab_restricted"}
+    assert target.account_calls == []  # nothing changed before approval
 
     # Cleanup is reset_target_state only.
     resets_before = target.reset_calls

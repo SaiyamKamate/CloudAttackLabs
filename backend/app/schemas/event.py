@@ -15,9 +15,10 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-SCHEMA_VERSION = "1.1"
+SCHEMA_VERSION = "1.2"
 # 1.1 (Phase 1) adds the optional, provider-neutral fields below `correlation_key`.
-# A 1.0 event is still a valid 1.1 event.
+# 1.2 (D4) adds the source `cloud` and the event type `iam_policy_changed`; no field changes.
+# A 1.0 or 1.1 event is still a valid 1.2 event.
 
 
 class EventSource(str, Enum):
@@ -25,6 +26,7 @@ class EventSource(str, Enum):
     docker = "docker"            # container lifecycle / metadata
     falco = "falco"              # runtime security alerts
     platform = "platform"        # CloudAttackLab itself (scenario start, response, cleanup)
+    cloud = "cloud"              # a cloud provider's audit log (AWS CloudTrail)
 
 
 class Severity(str, Enum):
@@ -47,6 +49,8 @@ class EventType(str, Enum):
     container_started = "container_started"
     container_stopped = "container_stopped"
     suspicious_process = "suspicious_process"
+    # cloud control plane (D4)
+    iam_policy_changed = "iam_policy_changed"
     # platform bookkeeping
     scenario_started = "scenario_started"
     scenario_finished = "scenario_finished"
@@ -97,10 +101,10 @@ class NormalizedEvent(BaseModel):
     # --- schema 1.1: provider-neutral context (all optional) -----------------
     target_id: Optional[UUID] = Field(default=None, description="Registered target the event is about, if any.")
     provider: Optional[str] = Field(
-        default=None, max_length=20, description="Where the target runs: 'local' today; 'aws', 'kubernetes' later."
+        default=None, max_length=20, description="Where the target runs: 'local' or 'aws'; 'kubernetes' later."
     )
     actor: Optional[str] = Field(
-        default=None, max_length=200, description="The principal that acted: a user name, later an IAM ARN."
+        default=None, max_length=200, description="The principal that acted: a user name, or an IAM principal's short name (never an ARN)."
     )
     action: Optional[str] = Field(
         default=None, max_length=120, description="What was attempted, e.g. 'POST /api/login' or 'iam:AttachUserPolicy'."

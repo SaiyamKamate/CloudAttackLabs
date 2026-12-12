@@ -197,7 +197,9 @@ Cleanup is refused while any run in the lab is still active.
 
 On **Attack Scenarios**, open **Unauthorized Resource Access** and click **Run scenario**, then confirm. The script signs in as `lab_restricted`, a user who may not read orders, and asks for `GET /api/orders` 8 times. All 8 must be refused with `403`.
 
-After about 8 seconds the run is **Completed**. Because this scenario has no response action, the engine checks once more after the run and reports it in plain words: "Verification passed: access is still denied (GET /api/orders as lab_restricted returned 403)".
+After about 8 seconds the run is **Completed**. The engine checks once more after the run and reports it in plain words: "Verification passed: access is still denied (GET /api/orders as lab_restricted returned 403)".
+
+The incident's response is **Suspend the probing test account**: it suspends `lab_restricted`, the account the evidence shows being refused, and revokes its sessions. It needs approval like any response. After approval, verification reads the account's state and sends one deliberately wrong login, which must be refused as suspended (403). **Rollback** enables the account again; cleanup (`reset_target_state`) and a lab reset do the same and mark the response reverted.
 
 ![The access scenario's run report](images/guide-access-run-report.jpg)
 
@@ -331,7 +333,7 @@ On **Labs & Environments**, the target's lab shows "Registered target" and has n
 
 ### Limits of this version
 
-- Only ShopCloud can be registered with an integration, and only on approved local addresses. A plain HTTP target gets a health check and nothing else. The address and port policy uses the backend's defaults (`TARGET_ALLOWED_CIDRS=127.0.0.0/8`, `TARGET_ALLOWED_PORTS=8090`, `TARGET_AUTHORIZATION_MAX_MINUTES=60`). These are not passed through `docker-compose.yml`, so setting them in `.env` has no effect unless you also add them to the backend's `environment`.
+- Only ShopCloud can be registered with an integration, and only on approved local addresses. A plain HTTP target gets a health check and nothing else. A ShopCloud on another machine is reached through a tunnel that listens on a local address instead: [ShopCloud on AWS EC2](aws-ec2-shopcloud.md) registers `http://127.0.0.2:8090`, the local end of an SSH-over-SSM tunnel, which the default policy accepts while the local standalone ShopCloud keeps `127.0.0.1:8090`. The address and port policy uses the backend's defaults (`TARGET_ALLOWED_CIDRS=127.0.0.0/8`, `TARGET_ALLOWED_PORTS=8090`, `TARGET_AUTHORIZATION_MAX_MINUTES=60`). These are not passed through `docker-compose.yml`, so setting them in `.env` has no effect unless you also add them to the backend's `environment`.
 - A registered target cannot be deleted or renamed from the dashboard yet. Registering the same name again is refused, so pick a new name.
 - The secrets are encrypted in PostgreSQL, but the key is on the same machine: the key file in the `cloudattacklab_secrets` Docker volume, or `CAL_SECRET_KEY` if you set one. If that volume is lost, the stored secrets cannot be decrypted, and the targets must be registered again. Back the volume up together with the database (see [known limitations](known-limitations.md#secrets-are-only-as-safe-as-the-key)).
 - CloudAttackLab collects telemetry by reading ShopCloud's feed (pull). ShopCloud does not push events to CloudAttackLab in this version.
@@ -344,7 +346,7 @@ On **Labs & Environments**, the target's lab shows "Registered target" and has n
 
 ## What the dashboard does not do
 
-- The login is local, with a password only: no second factor, no single sign-on and no password-reset e-mail. Approving a response checks the approver's role, but not that the approver is a different person from the requester. See [known limitations](known-limitations.md#login-is-local-and-single-factor).
+- The login is local, with a password only: no second factor, no single sign-on and no password-reset e-mail. Approving a disruptive response needs the approver role and a different person from the requester (separation of duties); an admin may override that for their own request, with an audited reason. See [known limitations](known-limitations.md#login-is-local-and-single-factor).
 - Most lists do not refresh by themselves; use **Refresh**. See "What refreshes by itself" above.
 - Reports are JSON only: no PDF, no CSV and no sharing. **Settings** lists these as not implemented.
 - Backend settings come from `.env` and cannot be changed in the dashboard.

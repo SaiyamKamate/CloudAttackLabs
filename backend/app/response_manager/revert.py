@@ -107,7 +107,8 @@ def _check(session: Session, row: ResponseAction, actor: str, checker: Optional[
 
 def baseline_checker(target_client=None, lab_adapter=None, container_services: tuple[str, ...] = ()) -> Checker:
     """Check that a lab is back at its baseline for one reverted response:
-    the rate limit is off, or the test container (recreated) is running."""
+    the rate limit is off, the suspended test account is enabled again, or the test
+    container (recreated) is running."""
 
     def check(row: ResponseAction) -> dict[str, Any]:
         if row.action == "temporary_rate_limit":
@@ -116,6 +117,13 @@ def baseline_checker(target_client=None, lab_adapter=None, container_services: t
             setting = target_client.get_rate_limit()
             return {"check": "rate_limit_off", "found": setting,
                     "outcome": "passed" if setting.get("enabled") is False else "failed"}
+        if row.action == "suspend_test_account":
+            username = (row.parameters or {}).get("username")
+            if target_client is None or not username:
+                return {"outcome": "inconclusive", "error": "no client or account to read"}
+            account = target_client.get_account(username)
+            return {"check": "account_enabled", "found": account,
+                    "outcome": "passed" if account.get("disabled") is False else "failed"}
         if row.action == "stop_container":
             if lab_adapter is None:
                 return {"outcome": "inconclusive", "error": "no lab adapter to inspect the test container"}

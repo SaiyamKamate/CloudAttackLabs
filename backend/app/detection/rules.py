@@ -17,7 +17,7 @@ log = logging.getLogger("cloudattacklab.detection")
 ID_PATTERN = r"^[a-z][a-z0-9_]*$"
 # A field a rule may read: a normalized event column, or `raw.<name>` for a
 # field of the original log record kept with the event.
-FIELD_PATTERN = r"^(source_ip|username|resource|raw\.[a-z][a-z0-9_]*)$"
+FIELD_PATTERN = r"^(source_ip|username|resource|actor|action|outcome|raw\.[a-z][a-z0-9_]*)$"
 
 
 class RuleError(Exception):
@@ -72,7 +72,7 @@ class RuleDefinition(BaseModel):
 
 def _check_field(name: str) -> None:
     if not isinstance(name, str) or not re.match(FIELD_PATTERN, name):
-        raise ValueError(f"'{name}' is not a field a rule can use (source_ip, username, resource or raw.<name>)")
+        raise ValueError(f"'{name}' is not a field a rule can use (source_ip, username, resource, actor, action, outcome or raw.<name>)")
 
 
 def field_value(event, name: str) -> Optional[object]:

@@ -1,0 +1,14 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BaselineReadSelf",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:ListRoleTags"
+      ],
+      "Resource": "arn:aws:iam::${ACCOUNT_ID}:role/cal-d4/cal-d4-lab"
+    }
+  ]
+}

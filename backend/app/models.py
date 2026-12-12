@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 from sqlalchemy import (
     JSON, BigInteger, Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Table, Text, UniqueConstraint, Uuid,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -244,6 +245,7 @@ class RiskTrigger(str, Enum):
     response_verified = "response_verified"    # a response was verified as working
     response_reverted = "response_reverted"    # cleanup or a lab reset reverted a response
     response_rolled_back = "response_rolled_back"  # an explicit, verified rollback undid a response
+    response_reverified = "response_reverified"    # a re-check changed whether a response is in effect
     manual = "manual"                          # an operator asked for it
     model_changed = "model_changed"            # an admin reassessed open incidents with the current model
     migrated = "migrated"                      # the score from before the history existed (migration 0005)
@@ -594,6 +596,47 @@ class TargetAuthorization(Base):
     revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     target: Mapped[Target] = relationship(back_populates="authorizations")
+
+
+class CloudExperimentAuthorization(Base):
+    """Explicit, scoped and time-boxed permission to run scenarios in the AWS IAM lab.
+
+    Granted by an admin for one allow-listed account and region, the lab's one fixed
+    IAM role, named scenarios, a run budget and an attempt limit. Each run must echo
+    `scope_fingerprint` and be started by someone other than `granted_by`. At most one
+    row per lab has status `active` (partial unique index); an active row whose time
+    or runs are used up counts as expired when read, and is marked so before a new grant.
+    The full account id is kept only here; everywhere else it is masked.
+    """
+
+    __tablename__ = "cloud_experiment_authorizations"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    lab_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("labs.id"))
+    status: Mapped[str] = mapped_column(String(20), default=AuthorizationStatus.active.value)
+    account_id: Mapped[str] = mapped_column(String(12))
+    region: Mapped[str] = mapped_column(String(32))
+    role_path: Mapped[str] = mapped_column(String(64))
+    role_name: Mapped[str] = mapped_column(String(64))
+    scenario_ids: Mapped[list[str]] = mapped_column(JSON)
+    max_runs: Mapped[int] = mapped_column(Integer)
+    runs_used: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer)
+    scope_fingerprint: Mapped[str] = mapped_column(String(64))
+    acknowledgement: Mapped[str] = mapped_column(Text)
+    granted_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    revoked_by: Mapped[Optional[str]] = mapped_column(String(64))
+    revoke_reason: Mapped[Optional[str]] = mapped_column(Text)
+
+    __table_args__ = (
+        Index(
+            "uq_cloud_authorizations_one_active", "lab_id", unique=True,
+            postgresql_where=text("status = 'active'"), sqlite_where=text("status = 'active'"),
+        ),
+    )
 
 
 class AuditLog(Base):

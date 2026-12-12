@@ -10,6 +10,9 @@ it. That way an observation measures exactly what the attack scenarios'
 detection would raise on the same traffic. The list is fixed when the run
 starts and kept in the run's parameters (`detection_rules`), so the run's
 report and risk scores read the values that were actually used.
+
+An observation watches the Docker lab, so rules over cloud audit events (which only
+the AWS IAM lab's CloudTrail feed produces) are not part of it.
 """
 from __future__ import annotations
 
@@ -21,6 +24,8 @@ from .rules import RuleDefinition
 
 OBSERVATION = "observation"
 PARAMETER = "detection_rules"
+# Event types only a cloud lab's audit log produces; never seen by an observation run.
+CLOUD_EVENT_TYPES = frozenset({"iam_policy_changed"})
 
 
 @dataclass(frozen=True)
@@ -47,6 +52,7 @@ def observation_checks(rules: dict[str, RuleDefinition], scenarios: Iterable[Sce
         used.get(rule_id)
         or RuleCheck(rule_id, rule.default_threshold, rule.default_window_seconds, "rule default")
         for rule_id, rule in sorted(rules.items())
+        if rule.event_type not in CLOUD_EVENT_TYPES
     ]
 
 

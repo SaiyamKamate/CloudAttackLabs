@@ -25,15 +25,17 @@ import hashlib
 import json
 import logging
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import audit
+from ..config import DEFAULT_TEST_ACCOUNTS
 from ..models import (
     APPLIED_RESPONSE_STATUSES,
     Incident,
@@ -55,7 +57,7 @@ from ..models import (
 )
 from ..schemas.scenario import ScenarioDefinition
 from .adapters import FAILED, INCONCLUSIVE, PASSED, ActionContext, get_adapter
-from .catalog import ActionSpec, get_spec
+from .catalog import EVIDENCE_BOUND, ActionSpec, get_spec
 from .errors import ResponseRefused
 from .plans import derive_plan_status
 from .policy import ResponsePolicy, get_response_policy
@@ -63,6 +65,10 @@ from .policy import ResponsePolicy, get_response_policy
 log = logging.getLogger("cloudattacklab.responses")
 
 SCENARIO_SOURCE = "scenario_response"
+AWS_ADAPTER = "aws_iam_quarantine"   # serialized by the lab's role lock, not the decision lock
+EXECUTION_LOCK_WAIT_SECONDS = 600     # an approved AWS action waits this long for the role lock
+# Actions checked against the target before they can even be requested.
+VALIDATED_ON_REQUEST = frozenset({"stop_container", "quarantine_iam_role"})
 # Actions still waiting or in flight; an incident may have only one plan containing such actions.
 OPEN = (
     ResponseStatus.proposed.value,
@@ -118,6 +124,8 @@ class ResponseEngine:
         policy: Optional[ResponsePolicy] = None,
         clock: Callable[[], datetime] = utcnow,
         sleep: Optional[Callable[[float], None]] = None,
+        aws_clients: Optional[Callable[[], Any]] = None,   # the AWS IAM lab only (cloud_lab.aws.AwsClients)
+        aws_sleep: Optional[Callable[[float], None]] = None,
     ) -> None:
         self.session = session
         self.scenarios = scenarios
@@ -132,6 +140,8 @@ class ResponseEngine:
         self.policy = policy or get_response_policy()
         self.clock = clock
         self.sleep = sleep
+        self.aws_clients = aws_clients
+        self.aws_sleep = aws_sleep
 
     # ======================================================================== read
     def get(self, action_id: uuid.UUID) -> ResponseAction:
@@ -181,8 +191,8 @@ class ResponseEngine:
                                       f"Incident {incident.id} already has a response that is {existing.status}.")
             self._refuse_open_plan(incident)
             ctx = self._context(incident, scenario, spec, execution=False)
-            if action == "stop_container":
-                get_adapter(spec.adapter).validate(spec, parameters, ctx)  # 409 for anything but the test container
+            if action in VALIDATED_ON_REQUEST:
+                get_adapter(spec.adapter).validate(spec, parameters, ctx)  # 409 if it could not run now
             plan = self._new_plan(incident)
             row = self._new_action(plan, incident, spec, parameters, ctx, sequence=1,
                                    source={"kind": "scenario", "rule_id": SCENARIO_SOURCE, "scenario_id": scenario.id})
@@ -230,7 +240,15 @@ class ResponseEngine:
             previous: Optional[ResponseAction] = None
             for sequence, rec in enumerate(recs, start=1):
                 spec = get_spec(rec.action)
-                parameters = self._action_parameters(spec, dict(rec.parameters), scenario, incident)
+                if spec.action in EVIDENCE_BOUND:
+                    # Derived from the evidence again; it must still name what was recommended.
+                    parameters = self._action_parameters(spec, {}, scenario, incident)
+                    if parameters != dict(rec.parameters):
+                        raise ResponseRefused(409, "recommendation_out_of_date",
+                                              f"The incident's evidence no longer matches recommendation {rec.id}; "
+                                              "ask for new recommendations.")
+                else:
+                    parameters = self._action_parameters(spec, dict(rec.parameters), scenario, incident)
                 ctx = self._context(incident, scenario, spec, execution=False)
                 row = self._new_action(plan, incident, spec, parameters, ctx, sequence=sequence,
                                        source={"kind": "policy" if rec.rule_id != SCENARIO_SOURCE else "scenario",
@@ -260,7 +278,7 @@ class ResponseEngine:
                 spec = get_spec(row.action)
                 parameters = dict(row.parameters)
                 ctx = self._context(incident, scenario, spec, execution=False)
-                if row.action == "stop_container":
+                if row.action in VALIDATED_ON_REQUEST:
                     get_adapter(spec.adapter).validate(spec, parameters, ctx)
                 self._submit_action(row, spec, parameters, ctx, scenario)
                 self._audit(row, "response.requested", {"scenario_id": scenario.id, "parameters": parameters,
@@ -296,6 +314,10 @@ class ResponseEngine:
         for action in list(plan.actions):
             self.session.refresh(action)
             if action.status == ResponseStatus.pending_approval.value:
+                if get_spec(action.action).strict_separation:
+                    # Never approved as part of a plan: it needs its own decision
+                    # (POST /responses/{id}/approve). Later actions wait for it, in order.
+                    break
                 self.approve(action.id, reason=reason)
         self.session.refresh(plan)
         return plan
@@ -344,7 +366,11 @@ class ResponseEngine:
             self._refuse_out_of_order(row)
             self._refuse_out_of_date(row, scenario, spec)
             rule = self.policy.approval_for(spec.disruptive)
-            decision = self._decide(row, rule, reason)
+            if spec.strict_separation and not (reason and reason.strip()):
+                raise ResponseRefused(422, "reason_required",
+                                      f"Approving {row.action} needs a reason: it changes a cloud account's IAM.")
+            decision = self._decide(row, rule, reason, spec)
+            separation = self._refuse_conflicts(row, incident) if spec.strict_separation else None
             approvals = [a for a in row.approvals if a.decision in ("approved", "overridden")]
             if any(a.decided_by == self.actor for a in approvals):
                 raise ResponseRefused(409, "already_approved", f"{self.actor} already approved response {row.id}.")
@@ -372,18 +398,59 @@ class ResponseEngine:
             # and in response_approvals as decision "overridden".
             self._audit(row, "response.approved", {"decided_by": self.actor, "reason": reason, "decision": decision,
                                                    "requested_by": row.requested_by,
-                                                   "preview_fingerprint": row.impact_fingerprint})
+                                                   "preview_fingerprint": row.impact_fingerprint,
+                                                   **({"separation": separation} if separation else {})})
             self._refresh_plan(row.plan)
             self.session.commit()
             if not wait:
                 (runner or self._run_in_background)(row.id)
                 return row
-            self._execute(row, incident, scenario, spec, ctx)
+            if spec.adapter != AWS_ADAPTER:
+                self._execute(row, incident, scenario, spec, ctx)
+                return row
+        # The AWS IAM lab: the decision is recorded (approved, the resource lock held); the
+        # execution and its IAM polling run under the lab's role lock, not the decision lock.
+        self._execute_serialized(row.id)
+        self.session.refresh(row)
         return row
+
+    def _execute_serialized(self, action_id: uuid.UUID) -> None:
+        """Execute an approved AWS IAM lab action exactly once, under the role lock: the guard
+        and the target are checked again inside the lock (a cleanup may have run meanwhile)."""
+        row = self.get(action_id)
+        incident = self.session.get(Incident, row.incident_id)
+        try:
+            guard = self._role(incident.lab_id, wait=EXECUTION_LOCK_WAIT_SECONDS)
+            guard.__enter__()
+        except ResponseRefused as exc:
+            self._fail(row, {"stage": "execute", "passed": False, "refused": True, "error": exc.detail})
+            return
+        try:
+            self.session.refresh(row)
+            if row.status != ResponseStatus.approved.value or any(a.kind == "execute" for a in row.attempts):
+                return  # already executed or decided otherwise: never twice
+            scenario = self._scenario_for(incident)
+            spec = get_spec(row.action)
+            parameters = dict(row.parameters)
+            try:
+                ctx = self._context(incident, scenario, spec, execution=True)
+                get_adapter(spec.adapter).validate(spec, parameters, ctx)
+                self._refuse_drift(row, spec, parameters, ctx)
+            except ResponseRefused as exc:
+                self._fail(row, {"stage": "execute", "passed": False, "refused": True, "error": exc.detail})
+                return
+            ctx.aws.ledger.by = f"response:{row.id}"
+            self._execute(row, incident, scenario, spec, ctx)
+        finally:
+            guard.__exit__(None, None, None)
 
     # ======================================================================== verify / rollback
     def verify_again(self, action_id: uuid.UUID) -> ResponseAction:
         """Run the verification once more (an inconclusive or verified action)."""
+        lab_id = self._serialized_lab(action_id)
+        if lab_id is not None:
+            with self._role(lab_id):
+                return self._verify_again_aws(action_id)
         with _decision_lock:
             row = self.get(action_id)
             self.session.refresh(row)
@@ -396,51 +463,118 @@ class ResponseEngine:
             self._verify(row, incident, scenario, spec, ctx)
         return row
 
+    def _verify_again_aws(self, action_id: uuid.UUID) -> ResponseAction:
+        """A read-only re-check of the AWS IAM lab role as it is now (no active authorization
+        needed: nothing is changed). The status becomes what is true now; the earlier checks
+        stay as attempts. A change of status reassesses the risk."""
+        row = self.get(action_id)
+        self.session.refresh(row)
+        if row.status not in (ResponseStatus.verified.value, ResponseStatus.inconclusive.value):
+            raise ResponseRefused(409, "not_verifiable", f"Response {row.id} is {row.status}; nothing to verify.")
+        incident = self.session.get(Incident, row.incident_id)
+        scenario = self._scenario_for(incident)
+        spec = get_spec(row.action)
+        ctx = self._context(incident, scenario, spec, execution=False)
+        before = row.status
+        self._verify(row, incident, scenario, spec, ctx)
+        self.session.refresh(row)
+        if row.status != before and row.status != ResponseStatus.verified.value:
+            self._refresh_risk(incident, scenario, RiskTrigger.response_reverified.value)
+            self.session.commit()
+        return row
+
     def rollback(self, action_id: uuid.UUID, *, reason: Optional[str]) -> ResponseAction:
         """Undo an applied action, restoring the state captured before it ran, and verify the result."""
         if not reason or not reason.strip():
             raise ResponseRefused(422, "reason_required", "Give a reason for the rollback.")
+        lab_id = self._serialized_lab(action_id)
+        if lab_id is not None:
+            # The AWS IAM lab: the role lock, not the engine's decision lock, is held through the
+            # IAM polling; it also serializes with cleanup, runs, executions and re-checks.
+            with self._role(lab_id):
+                return self._rollback(action_id, reason)
         with _decision_lock:
-            row = self.get(action_id)
-            self.session.refresh(row)
-            if row.status not in ROLLBACK_FROM:
-                raise ResponseRefused(409, "not_rollbackable", f"Response {row.id} is {row.status}; there is nothing to undo.")
-            spec = get_spec(row.action)
-            if not spec.reversible:
-                raise ResponseRefused(409, "not_reversible", f"{row.action} cannot be rolled back.")
-            if not row.pre_state or row.pre_state.get("captured") is False:
-                raise ResponseRefused(409, "rollback_state_unknown",
-                                      "The state before execution was not captured, so it cannot be restored. "
-                                      "Use cleanup or a lab reset.")
-            incident = self.session.get(Incident, row.incident_id)
-            scenario = self._scenario_for(incident)
-            ctx = self._context(incident, scenario, spec, execution=True)
-            adapter = get_adapter(spec.adapter)
-            parameters = dict(row.parameters)
-            self._audit(row, "response.rollback_requested", {"reason": reason})
-            self.session.commit()
+            return self._rollback(action_id, reason)
 
-            attempt = self._start_attempt(row, "rollback")
-            try:
-                sent = adapter.rollback(spec, parameters, row.pre_state, ctx)
-            except Exception as exc:  # refused or failed: the change may still be in effect
-                self._finish_attempt(attempt, "failed", {"stage": "rollback"}, error=str(exc))
-                return self._rollback_failed(row, {"stage": "rollback", "error": str(exc)})
-            self._finish_attempt(attempt, "succeeded", sent)
-            check = self._start_attempt(row, "verify_rollback")
-            result = adapter.verify_rollback(spec, parameters, row.pre_state, ctx)
-            self._finish_attempt(check, result.outcome, result.detail)
-            if result.outcome != PASSED:
-                return self._rollback_failed(row, {"stage": "verify_rollback", "outcome": result.outcome,
-                                                   **result.detail, "sent": sent})
-            row.status = ResponseStatus.rolled_back.value
-            row.rolled_back_at = self.clock()
-            row.rollback_result = {"verified": True, "reason": reason, "sent": sent, "check": result.detail}
-            self._release_lock(row)
-            self._audit(row, "response.rolled_back", {"reason": reason, "check": result.detail})
-            self._refresh_plan(row.plan)
-            self._refresh_risk(incident, scenario, RiskTrigger.response_rolled_back.value)
-            self.session.commit()
+    def _serialized_lab(self, action_id: uuid.UUID) -> Optional[uuid.UUID]:
+        """The lab whose role lock serializes this action (the AWS IAM lab), or None."""
+        row = self.get(action_id)
+        if get_spec(row.action).adapter != AWS_ADAPTER:
+            return None
+        incident = self.session.get(Incident, row.incident_id)
+        return incident.lab_id if incident is not None else None
+
+    @staticmethod
+    def _role(lab_id, wait: float = 0):
+        from ..cloud_lab import ownership
+
+        class _Guard:
+            def __enter__(self_inner):
+                try:
+                    ownership.acquire_role(lab_id, wait=wait)
+                except ownership.RoleBusy as exc:
+                    raise ResponseRefused(409, "lab_role_busy", str(exc)) from None
+
+            def __exit__(self_inner, *exc):
+                ownership.release_role(lab_id)
+                return False
+        return _Guard()
+
+    def _rollback(self, action_id: uuid.UUID, reason: str) -> ResponseAction:
+        row = self.get(action_id)
+        self.session.refresh(row)
+        if row.status not in ROLLBACK_FROM:
+            raise ResponseRefused(409, "not_rollbackable", f"Response {row.id} is {row.status}; there is nothing to undo.")
+        spec = get_spec(row.action)
+        if not spec.reversible:
+            raise ResponseRefused(409, "not_reversible", f"{row.action} cannot be rolled back.")
+        if not row.pre_state or row.pre_state.get("captured") is False:
+            raise ResponseRefused(409, "rollback_state_unknown",
+                                  "The state before execution was not captured, so it cannot be restored. "
+                                  "Use cleanup or a lab reset.")
+        incident = self.session.get(Incident, row.incident_id)
+        scenario = self._scenario_for(incident)
+        ctx = self._context(incident, scenario, spec, execution=True)
+        if ctx.aws is not None:
+            self._refuse_unverified_recovery(incident)
+            ctx.aws.ledger.by = f"response:{row.id}:rollback"
+        adapter = get_adapter(spec.adapter)
+        parameters = dict(row.parameters)
+        adapter.check_rollback(spec, parameters, row.pre_state, ctx)  # refuses before anything changes
+        self._audit(row, "response.rollback_requested", {"reason": reason})
+        self.session.commit()
+
+        attempt = self._start_attempt(row, "rollback")
+        try:
+            sent = adapter.rollback(spec, parameters, row.pre_state, ctx)
+        except Exception as exc:  # refused or failed: the change may still be in effect
+            where = getattr(exc, "result", None)
+            where = where if isinstance(where, dict) else {}
+            detail = {**where, "stage": "rollback", "cleanup_stage": where.get("stage"), "error": str(exc)}
+            self._finish_attempt(attempt, "failed", detail, error=str(exc))
+            return self._rollback_failed(row, detail)
+        self._finish_attempt(attempt, "succeeded", sent)
+        check = self._start_attempt(row, "verify_rollback")
+        result = adapter.verify_rollback(spec, parameters, row.pre_state, ctx)
+        self._finish_attempt(check, result.outcome, result.detail)
+        if result.outcome != PASSED:
+            return self._rollback_failed(row, {"stage": "verify_rollback", "outcome": result.outcome,
+                                               **result.detail, "sent": sent})
+        row.status = ResponseStatus.rolled_back.value
+        row.rolled_back_at = self.clock()
+        row.rollback_result = {"verified": True, "reason": reason, "sent": sent, "check": result.detail}
+        if ctx.aws is not None and isinstance(sent, dict) and sent.get("lifted"):
+            # Detached on an `owned` verdict: re-check ownership once CloudTrail has caught up.
+            from ..cloud_lab import recovery
+
+            run = self.session.get(ScenarioRun, incident.run_id)
+            recovery.require_recheck(run, detached_at=self.clock(), by=f"response:{row.id}:rollback",
+                                     settle_seconds=self.settings.aws_lab.ownership_settle_seconds)
+        self._release_lock(row)
+        self._audit(row, "response.rolled_back", {"reason": reason, "check": result.detail})
+        self._refresh_plan(row.plan)
+        self._refresh_risk(incident, scenario, RiskTrigger.response_rolled_back.value)
+        self.session.commit()
         return row
 
     # ======================================================================== execution
@@ -453,12 +587,19 @@ class ResponseEngine:
         except Exception as exc:  # the action can still run; it just cannot be rolled back
             row.pre_state = {"captured": False, "error": str(exc)}
         self.session.commit()
+        if spec.requires_pre_state and (row.pre_state or {}).get("captured") is False:
+            # Rollback and cleanup decide from this state: without it nothing is changed.
+            self._fail(row, {"stage": "capture_state", "passed": False,
+                             "error": f"the state before the response could not be captured, so nothing was "
+                                      f"changed: {row.pre_state.get('error')}"})
+            return
 
         attempt = self._start_attempt(row, "execute")
         try:
             sent = adapter.execute(spec, parameters, ctx)
         except ResponseRefused as exc:
-            self._finish_attempt(attempt, "failed", {"stage": "execute"}, error=exc.detail)
+            # refused: the adapter changed nothing (an AWS ownership decision relies on it)
+            self._finish_attempt(attempt, "failed", {"stage": "execute", "refused": True}, error=exc.detail)
             self._fail(row, {"stage": "execute", "passed": False, "refused": True, "error": exc.detail})
             return
         except Exception as exc:  # never leave it "approved"
@@ -506,7 +647,8 @@ class ResponseEngine:
         engine_args = dict(scenarios=self.scenarios, target_clients=self.target_clients,
                            lab_adapter=self.lab_adapter, container_targets=self.container_targets,
                            settings=self.settings, client_factory=self.client_factory, actor=self.actor,
-                           policy=self.policy, clock=self.clock)
+                           policy=self.policy, clock=self.clock, sleep=self.sleep,
+                           aws_clients=self.aws_clients, aws_sleep=self.aws_sleep)
         bind = self.session.get_bind()
 
         def work() -> None:
@@ -515,6 +657,9 @@ class ResponseEngine:
                 other.role = self.role
                 try:
                     row = session.get(ResponseAction, action_id)
+                    if get_spec(row.action).adapter == AWS_ADAPTER:
+                        other._execute_serialized(action_id)
+                        return
                     incident = session.get(Incident, row.incident_id)
                     scenario = other._scenario_for(incident)
                     spec = get_spec(row.action)
@@ -551,6 +696,8 @@ class ResponseEngine:
                 raise ResponseRefused(409, "lab_not_running", f"Lab '{lab.name}' is {lab.status}; start it before approving.")
             return ActionContext(target_name=scenario.target, registered=False, lab_adapter=self.lab_adapter,
                                  container_id=self._incident_container(incident), **base)
+        if lab.environment == "aws" or spec.action == "quarantine_iam_role":
+            return self._aws_context(incident, lab, scenario, spec, base, execution=execution)
         if lab.environment == "external":
             client, name = self._external_client(lab, scenario, spec, execution=execution)
             return ActionContext(target_name=name, registered=True, client=client, **base)
@@ -560,6 +707,129 @@ class ResponseEngine:
         if execution and lab.status != LabStatus.running.value:
             raise ResponseRefused(409, "lab_not_running", f"Lab '{lab.name}' is {lab.status}; start it before approving.")
         return ActionContext(target_name=lab.target, registered=False, client=self.target_clients[lab.target], **base)
+
+    def _aws_context(self, incident: Incident, lab: Lab, scenario: ScenarioDefinition, spec: ActionSpec,
+                     base: dict[str, Any], *, execution: bool) -> ActionContext:
+        """The AWS IAM lab's guard. Every AWS read needs the switches (no AWS call is ever made
+        without them); a change also needs the run finished, its experiment authorization
+        active, and STS to report the monitor role in the authorization's account and region.
+        The account comes from the authorization row, never from a request."""
+        from ..cloud_lab import constants as cloud_constants
+        from ..cloud_lab import experiment
+        from ..cloud_lab.aws import AwsAccessError
+        from ..models import AuthorizationStatus, CloudExperimentAuthorization
+        from .aws_adapter import AwsActionContext
+
+        if (spec.action != "quarantine_iam_role" or lab.environment != cloud_constants.LAB_ENVIRONMENT
+                or scenario.type != "cloud" or lab.name != cloud_constants.LAB_NAME):
+            raise ResponseRefused(409, "action_not_supported",
+                                  "Only quarantine_iam_role acts on the AWS IAM lab, and only there.")
+        aws = getattr(self.settings, "aws_lab", None)
+        if aws is None or not aws.enabled:
+            raise ResponseRefused(409, "aws_lab_disabled", "The AWS IAM lab is switched off (AWS_LAB_ENABLED).")
+        if not aws.live_operations:
+            raise ResponseRefused(409, "live_operations_disabled",
+                                  "Live AWS operations are switched off (AWS_LIVE_OPERATIONS is not true).")
+        run = self.session.get(ScenarioRun, incident.run_id) if incident.run_id else None
+        try:
+            authorization_id = uuid.UUID(str((run.parameters or {}).get("authorization_id"))) if run else None
+        except ValueError:
+            authorization_id = None
+        row = self.session.get(CloudExperimentAuthorization, authorization_id) if authorization_id else None
+        if row is None:
+            raise ResponseRefused(409, "no_authorization", f"Incident {incident.id}'s run names no experiment "
+                                                           "authorization.")
+        if execution:
+            if run.status in ("pending", "running"):
+                raise ResponseRefused(409, "run_in_progress",
+                                      f"Run {run.id} is {run.status}; wait for it (and its cleanup) to finish.")
+            later = ScenarioRun.status.in_(("pending", "running"))
+            if run.started_at is not None:
+                later = or_(later, ScenarioRun.started_at > run.started_at)
+            latest = self.session.scalars(select(ScenarioRun).where(
+                ScenarioRun.lab_id == lab.id, ScenarioRun.id != run.id, later)).first()
+            if latest is not None:
+                raise ResponseRefused(409, "run_superseded",
+                                      f"Run {latest.id} started after run {run.id}; a response to the earlier "
+                                      "run's incident would act on the later run's role state.")
+            if row.status != AuthorizationStatus.active.value or aware(row.expires_at) <= self.clock():
+                raise ResponseRefused(409, "not_authorized",
+                                      f"The run's experiment authorization is {row.status if row.status != 'active' else 'expired'}"
+                                      "; executing or rolling back a response needs it active (cleanup does not).")
+        if self.aws_clients is None:
+            raise ResponseRefused(409, "aws_unavailable", "No AWS access is configured for the AWS IAM lab.")
+        try:
+            clients = self.aws_clients()
+            identity = clients.identity()  # every AWS call, even a read, is in the authorized account only
+        except AwsAccessError as exc:
+            raise ResponseRefused(409, "aws_unavailable", str(exc)) from None
+        problem = experiment.check_identity(identity)
+        if problem or identity.account != row.account_id or identity.session_region != row.region:
+            raise ResponseRefused(409, "aws_identity",
+                                  problem or "AWS reports another account or region than the run's authorization.")
+        evidence = sorted({str(event.event_id) for alert in incident.alerts for event in alert.events
+                           if event.event_type == "iam_policy_changed"})
+        from ..cloud_lab import ownership, recovery
+
+        def decide() -> dict[str, Any]:
+            return recovery.cleanup_decision(self.session, run, clients.cloudtrail, now=self.clock(),
+                                             settle_seconds=aws.ownership_settle_seconds)
+        context = AwsActionContext(clients=clients, account=row.account_id, authorization_id=str(row.id),
+                                   sleep=self.aws_sleep or time.sleep, run_id=str(run.id),
+                                   evidence=tuple(evidence),
+                                   ledger=ownership.Ledger(self.session, run.id, actor=self.actor, by="response"),
+                                   ownership=decide, now=self.clock)
+        return ActionContext(target_name=cloud_constants.LAB_TARGET, registered=False, aws=context, **base)
+
+    def _refuse_unverified_recovery(self, incident: Incident) -> None:
+        from ..cloud_lab.recovery import blocking_reason, run_needing_recovery
+
+        run = run_needing_recovery(self.session, incident.lab_id)
+        if run is not None:
+            raise ResponseRefused(409, "recovery_required",
+                                  f"Run {run.id} blocks the AWS IAM lab: {blocking_reason(run)}; verify the "
+                                  f"recovery with a successful cleanup of that run first.")
+
+    def _refuse_conflicts(self, row: ResponseAction, incident: Incident) -> dict[str, Optional[str]]:
+        """A strict action's approver must be someone other than its requester, the operator
+        who started the run, and the admin who granted the experiment authorization."""
+        from ..models import AuditLog, CloudExperimentAuthorization
+
+        run = self.session.get(ScenarioRun, incident.run_id) if incident.run_id else None
+        started = self.session.scalars(
+            select(AuditLog).where(AuditLog.object_type == "scenario_run", AuditLog.object_id == str(run.id),
+                                   AuditLog.action == "run.start")).first() if run else None
+        authorization_id = (run.parameters or {}).get("authorization_id") if run else None
+        granted = None
+        if authorization_id:
+            try:
+                granted_row = self.session.get(CloudExperimentAuthorization, uuid.UUID(str(authorization_id)))
+            except ValueError:
+                granted_row = None
+            granted = granted_row.granted_by if granted_row else None
+        people = {"requested_by": row.requested_by, "run_started_by": started.actor if started else None,
+                  "authorization_granted_by": granted}
+        roles = {"requested_by": "requested this response", "run_started_by": "started the run",
+                 "authorization_granted_by": "granted the experiment authorization"}
+        conflicts = [roles[key] for key, who in people.items() if who and who == self.actor]
+        if conflicts:
+            raise ResponseRefused(403, "separation_of_duties",
+                                  f"{self.actor} {' and '.join(conflicts)}, so another approver must approve "
+                                  f"{row.action}; no override applies to it.")
+        return people
+
+    def _incident_iam_evidence(self, incident: Incident) -> None:
+        """The incident's evidence must show the change being contained: a successful IAM
+        policy change on the lab role, from CloudTrail."""
+        from ..cloud_lab import constants as cloud_constants
+
+        resource = f"iam-role:{cloud_constants.ROLE_NAME}"
+        if not any(event.event_type == "iam_policy_changed" and event.resource == resource
+                   and event.outcome == "success"
+                   for alert in incident.alerts for event in alert.events):
+            raise ResponseRefused(409, "no_iam_evidence",
+                                  f"Incident {incident.id} has no successful IAM policy change on the lab role in "
+                                  "its evidence.")
 
     def _external_client(self, lab: Lab, scenario: ScenarioDefinition, spec: ActionSpec, *, execution: bool):
         """A registered target's guarded client; for execution also its authorization and capability."""
@@ -650,14 +920,16 @@ class ResponseEngine:
                                   f"Incident {incident.id} already had {len(recent)} response(s) executed in the last "
                                   f"hour (limit {limit}).")
 
-    def _decide(self, row: ResponseAction, rule, reason: Optional[str]) -> str:
+    def _decide(self, row: ResponseAction, rule, reason: Optional[str], spec: Optional[ActionSpec] = None) -> str:
         """approved, or overridden for an admin's own request under separation of duties."""
-        if not (rule.separation_of_duties and row.requested_by and row.requested_by == self.actor):
+        strict = spec is not None and spec.strict_separation
+        if not ((rule.separation_of_duties or strict) and row.requested_by and row.requested_by == self.actor):
             return "approved"
-        if self.role == Role.admin.value and self.policy.approval.admin_override:
+        if self.role == Role.admin.value and self.policy.approval.admin_override and not strict:
             return "overridden"
         raise ResponseRefused(403, "separation_of_duties",
-                              f"{self.actor} requested this response, so another approver must approve it.")
+                              f"{self.actor} requested this response, so another approver must approve it"
+                              + ("; no override applies to it." if strict else "."))
 
     def _acquire_lock(self, row: ResponseAction) -> None:
         if not row.resource_key:
@@ -724,7 +996,7 @@ class ResponseEngine:
             "security_benefit": spec.benefit,
             "operational_impact": spec.side_effects,
             "reversible": spec.reversible,
-            "rollback": ("Restores the state captured just before execution, then verifies it."
+            "rollback": (spec.rollback_summary or "Restores the state captured just before execution, then verifies it."
                          if spec.reversible else "Not reversible; cleanup or a lab reset restores the baseline."),
             "required_permissions": self._permissions_text(ctx, spec),
             "prerequisites": self._prerequisites_text(ctx, spec),
@@ -741,6 +1013,9 @@ class ResponseEngine:
 
     @staticmethod
     def _permissions_text(ctx: ActionContext, spec: ActionSpec) -> str:
+        if spec.action == "quarantine_iam_role":
+            return ("The platform's cal-d4-responder role, which AWS lets attach or detach AWSDenyAll on the lab role "
+                    "and nothing else; cal-d4-monitor for every read and probe.")
         if spec.action == "stop_container":
             return "The platform's Docker access, limited to the lab's labelled test container."
         if ctx.registered:
@@ -750,8 +1025,15 @@ class ResponseEngine:
 
     @staticmethod
     def _prerequisites_text(ctx: ActionContext, spec: ActionSpec) -> str:
+        if spec.action == "quarantine_iam_role":
+            return ("Live AWS operations on; the run finished; its experiment authorization active; STS reports "
+                    "cal-d4-monitor in the authorized account and region; the lab role is the baseline plus "
+                    "cal-d4-marker, with AWSDenyAll not yet attached.")
         if spec.action == "stop_container":
             return "The lab is running and the container is still the running test container named in the evidence."
+        if spec.action == "suspend_test_account":
+            return ("The lab (or registered target) is running and verified; the account is the one lab test account "
+                    "named in the evidence, and no other response holds it.")
         return "The lab (or registered target) is running and verified; no other response holds this rate limit."
 
     def _skip_dependents(self, row: ResponseAction) -> None:
@@ -874,13 +1156,40 @@ class ResponseEngine:
 
     def _action_parameters(self, spec: ActionSpec, raw: dict[str, Any], scenario: ScenarioDefinition,
                            incident: Incident) -> dict[str, Any]:
-        """Parameters checked by the catalog; for stop_container, the container named in the evidence."""
+        """Parameters checked by the catalog; for stop_container, the container named in the evidence;
+        for suspend_test_account, the test account named in the evidence."""
         parameters = spec.validate_parameters(raw)
         if spec.action == "stop_container":
             if scenario.target not in self.container_targets:
                 raise ResponseRefused(409, "unknown_target", f"'{scenario.target}' is not a container target.")
             return {"target": scenario.target, "container_id": self._incident_container(incident)}
+        if spec.action == "suspend_test_account":
+            return {"username": self._incident_account(incident)}
+        if spec.action == "quarantine_iam_role":
+            self._incident_iam_evidence(incident)
+            return {}  # the role and the policy are fixed in code
         return parameters
+
+    def _incident_account(self, incident: Incident) -> str:
+        """The one lab test account the incident's evidence shows being refused while logged in.
+
+        Only authorization_denied events carry an authenticated account (ShopCloud records the
+        token's user on a 403); a name typed into a failed login is never used. The account must
+        be one of the lab's test accounts.
+        """
+        names = sorted({event.username for alert in incident.alerts for event in alert.events
+                        if event.username and event.event_type == "authorization_denied"})
+        if not names:
+            raise ResponseRefused(409, "no_account",
+                                  f"Incident {incident.id} has no logged-in account refused in its evidence.")
+        if len(names) > 1:
+            raise ResponseRefused(409, "several_accounts",
+                                  f"Incident {incident.id} names several accounts ({', '.join(names)}).")
+        accounts = (getattr(self.settings, "lab_test_accounts", None) or DEFAULT_TEST_ACCOUNTS)
+        if names[0] not in accounts:
+            raise ResponseRefused(409, "not_a_test_account",
+                                  f"'{names[0]}' is not a lab test account; only test accounts can be suspended.")
+        return names[0]
 
     def _incident_container(self, incident: Incident) -> str:
         ids = sorted({event.container_id for alert in incident.alerts for event in alert.events if event.container_id})

@@ -17,6 +17,10 @@ class RunCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     scenario_id: ScenarioId
+    # AWS IAM lab runs only: the authorization to use, and its scope fingerprint as shown
+    # to the operator (proof the scope was reviewed). Refused for any other run.
+    authorization_id: Optional[UUID] = None
+    confirm_scope_fingerprint: Optional[Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]] = None
 
 
 class ScenarioSummary(BaseModel):

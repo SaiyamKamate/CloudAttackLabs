@@ -23,7 +23,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .db import Database
+from .db import TEST_ACCOUNT_NAMES, Database
 from .integration import EventBuffer, build_router
 from .security import (
     DUMMY_HASH,
@@ -149,7 +149,7 @@ def create_app(
         with db.connect() as conn:
             return conn.execute(
                 "SELECT users.id, users.username, users.role FROM sessions JOIN users ON users.id = sessions.user_id"
-                " WHERE sessions.token_hash = ? AND sessions.expires_at > ?",
+                " WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND users.disabled = 0",
                 (token_hash(header[7:]), time.time()),
             ).fetchone()
 
@@ -175,8 +175,13 @@ def create_app(
 
         with db.connect() as conn:
             user = conn.execute(
-                "SELECT id, username, password_hash, role FROM users WHERE username = ?", (username or "",)
+                "SELECT id, username, password_hash, role, disabled FROM users WHERE username = ?", (username or "",)
             ).fetchone()
+        if user is not None and user["disabled"]:
+            # A suspended account is refused whatever the password, so a lab response
+            # can be verified without ever sending a real password.
+            note(request, "login_account_disabled", "warning", "Login refused: the account is suspended", username)
+            return JSONResponse({"error": "account_disabled"}, status_code=403)
         password_ok = isinstance(password, str) and verify_password(
             password, user["password_hash"] if user else DUMMY_HASH
         )
@@ -249,6 +254,44 @@ def create_app(
         saved = rate_limit.configure(settings)
         note(request, "rate_limit_changed", "info", f"Rate limit set to {saved}")
         return saved
+
+    # Suspending a test account: a lab response that stops an account probing for
+    # resources. Only the seeded test accounts, only with the lab control token.
+    def lab_account_refused(request: Request, username: str) -> Optional[JSONResponse]:
+        if not lab_authorized(request):
+            return lab_denied(request)
+        if username not in TEST_ACCOUNT_NAMES:
+            note(request, "account_change_rejected", "warning", "Not a lab test account")
+            return JSONResponse({"error": "not_a_test_account"}, status_code=404)
+        return None
+
+    @app.get("/lab/accounts/{username}")
+    def get_account(request: Request, username: str):
+        refused = lab_account_refused(request, username)
+        if refused is not None:
+            return refused
+        state = db.account_state(username)
+        note(request, "account_state_read", "info", f"Account state read: disabled={state['disabled']}", username)
+        return state
+
+    @app.post("/lab/accounts/{username}/disable")
+    def disable_account(request: Request, username: str):
+        refused = lab_account_refused(request, username)
+        if refused is not None:
+            return refused
+        state = db.set_account_disabled(username, True)
+        note(request, "account_disabled", "info",
+             f"Account suspended; {state['sessions_revoked']} session(s) revoked", username)
+        return state
+
+    @app.post("/lab/accounts/{username}/enable")
+    def enable_account(request: Request, username: str):
+        refused = lab_account_refused(request, username)
+        if refused is not None:
+            return refused
+        state = db.set_account_disabled(username, False)
+        note(request, "account_enabled", "info", "Account enabled again", username)
+        return state
 
     @app.post("/lab/reset")
     def lab_reset(request: Request):

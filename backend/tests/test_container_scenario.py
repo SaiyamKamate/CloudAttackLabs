@@ -559,3 +559,26 @@ def test_docker_adapter_reset_recreates_and_falco_profile_follows_the_setting(tm
     DockerComposeAdapter(compose, lab_control_token="t", falco_enabled=False).stop()
     assert [profile for _, profile in calls] == ["", "falco", "falco", "falco"]  # stop always includes Falco
     assert "--force-recreate" in calls[2][0]
+
+
+def test_stop_container_runs_through_a_plan_from_its_recommendation(file_engine):
+    """M2 finding (regression): a plan built from the stop_container recommendation was refused,
+    because the container taken from the evidence was re-validated as if it were a parameter."""
+    lab = FakeContainerLab()
+    with make_client(file_engine, lab) as client:
+        lab_row = running_lab(client)
+        _, incident = finished_container_incident(client, lab_row)
+        original = lab.test_container()
+
+        recs = client.post(f"{API}/incidents/{incident['id']}/recommendations").json()
+        rec = next(r for r in recs if r["action"] == "stop_container")
+        assert rec["parameters"] == {"target": "test_container", "container_id": original.id[:12]}
+        created = client.post(f"{API}/incidents/{incident['id']}/plans", json={"recommendation_ids": [rec["id"]]})
+        assert created.status_code == 201, created.text
+        plan = client.post(f"{API}/plans/{created.json()['id']}/submit").json()
+        assert plan["status"] == "pending_approval" and lab.stop_calls == []
+
+        as_user(client.app, role="approver", username="second-person")
+        done = client.post(f"{API}/plans/{plan['id']}/approve", json={"reason": "go"}).json()
+        assert done["status"] == "completed" and done["actions"][0]["status"] == "verified"
+        assert lab.stop_calls == [original.id]

@@ -25,7 +25,7 @@ from ..lab_manager.target import TargetClient
 from ..models import ResponsePlan, User
 from ..response_manager.api_schemas import ResponseOut
 from ..scenario_engine.engine import ScenarioEngine
-from ..scenario_engine.router import get_scenario_engine
+from ..scenario_engine.router import get_aws_clients, get_aws_sleep, get_scenario_engine
 from ..targets.resolve import get_client_factory
 from ..targets.service import ClientFactory
 from .catalog import CATALOG
@@ -49,10 +49,14 @@ def get_engine(
     client_factory: ClientFactory = Depends(get_client_factory),
     policy: ResponsePolicy = Depends(get_policy),
     user: User = Depends(get_current_user),
+    aws_clients=Depends(get_aws_clients),
+    aws_sleep=Depends(get_aws_sleep),
 ) -> ResponseEngine:
+    # aws_clients is only called for the AWS IAM lab, and only once the live-operation switches are on.
     return ResponseEngine(
         session, scenarios, target_clients, lab_adapter=adapter, container_targets=settings.container_targets,
-        settings=settings, client_factory=client_factory, user=user, policy=policy,
+        settings=settings, client_factory=client_factory, user=user, policy=policy, aws_clients=aws_clients,
+        aws_sleep=aws_sleep,
     )
 
 

@@ -26,6 +26,10 @@ ACTIVE = (LabStatus.starting.value, LabStatus.running.value, LabStatus.degraded.
 # labs.environment of a registered target's lab (targets/service.py). Its application
 # runs outside CloudAttackLab: the Lab Manager never starts, stops or resets it.
 EXTERNAL = "external"
+# labs.environment of the AWS IAM lab (cloud_lab/constants.py). It has no containers:
+# it is never started, stopped or reset through Docker, and never holds the Docker lab.
+AWS = "aws"
+NOT_DOCKER = (EXTERNAL, AWS)
 # A scenario run that has not finished yet.
 ACTIVE_RUN = (RunStatus.pending.value, RunStatus.running.value)
 
@@ -51,6 +55,13 @@ def refuse_while_run_active(session: Session, lab_id: uuid.UUID, what: str, why:
         )
 
 def _refuse_external(lab: Lab, what: str) -> None:
+    if lab.environment == AWS:
+        raise ApiError(
+            409,
+            "cloud_lab",
+            f"Lab '{lab.name}' is the AWS IAM lab; it has no containers and cannot be {what} from here. "
+            "Use the AWS IAM lab's authorizations and run cleanup.",
+        )
     if lab.environment == EXTERNAL:
         raise ApiError(
             409,
@@ -125,6 +136,9 @@ class LabManager:
 
     def details(self, lab_id: uuid.UUID) -> tuple[Lab, list[ContainerStatus], TargetHealth]:
         lab = self.get(lab_id)
+        if lab.environment == AWS:
+            self.status_detail = "The AWS IAM lab: no containers. See /cloud-labs/aws-iam."
+            return lab, [], TargetHealth(reachable=False, healthy=False, error="AWS IAM lab: no HTTP target")
         if lab.environment == EXTERNAL:
             self.status_detail = "Runs outside CloudAttackLab; verify and authorize it in Target Management."
             if self.external_resolver is None:
@@ -278,6 +292,8 @@ class LabManager:
 
     # --- the target URL ---------------------------------------------------
     def target_url_check(self, lab: Lab) -> TargetUrlCheck:
+        if lab.environment == AWS:
+            return TargetUrlCheck(lab.target, "", False, "The AWS IAM lab has no target URL.")
         if lab.environment == EXTERNAL:
             if self.external_resolver is None:
                 return TargetUrlCheck(lab.target, "", False, "External target: its URL is checked in Target Management.")
@@ -298,7 +314,7 @@ class LabManager:
     def _other_active_lab(self, lab: Lab) -> Optional[Lab]:
         # Only the one physical (Docker) lab is shared; external targets run elsewhere.
         return self.session.scalars(
-            select(Lab).where(Lab.id != lab.id, Lab.status.in_(ACTIVE), Lab.environment != EXTERNAL)
+            select(Lab).where(Lab.id != lab.id, Lab.status.in_(ACTIVE), Lab.environment.notin_(NOT_DOCKER))
         ).first()
 
     def _finish(

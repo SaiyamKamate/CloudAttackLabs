@@ -1,0 +1,58 @@
+{
+  "what_happened": "POST /incidents/{id}/plans from the suspend_test_account recommendation was refused: HTTP 409 invalid_response_parameters ('suspend_test_account takes no parameters; the account comes from the incident's evidence.'). Nothing was approved or executed.",
+  "cause": "Plan creation re-validated the evidence-derived parameters stored on the recommendation as if they were supplied parameters (also affected stop_container). Fixed in backend/app/response/engine.py (EVIDENCE_BOUND), with regression tests.",
+  "run": {
+    "id": "38d6ab66-bbd2-45cf-9c33-1ccf4bb8d7d4",
+    "scenario_id": "unauthorized_resource_access",
+    "status": "completed",
+    "started_at": "2026-12-02T16:32:57.694583Z",
+    "finished_at": "2026-12-02T16:33:05.266814Z",
+    "summary": {
+      "scenario": "unauthorized_resource_access",
+      "target": "http://127.0.0.1:8081",
+      "username": "lab_restricted",
+      "resource": "GET /api/orders",
+      "attempts_sent": 8,
+      "denied_403": 8,
+      "other": 0,
+      "granted_200": 0,
+      "errors": 0,
+      "access_control_failed": false,
+      "login_status": 200,
+      "verification": {
+        "check": "access_remains_denied",
+        "passed": true,
+        "still_denied": true,
+        "sent": {
+          "request": "GET /api/orders",
+          "username": "lab_restricted"
+        },
+        "received": {
+          "login_status": 200,
+          "status": 403
+        },
+        "error": null
+      }
+    }
+  },
+  "incident": {
+    "id": "2d61a35b-1e10-4eb6-b535-1e0e6f81c55a",
+    "title": "Unauthorized Resource Access (unauthorized_resource_access): source 172.22.0.1",
+    "risk_score": 46,
+    "risk_level": "medium"
+  },
+  "recommendations": [
+    {
+      "id": "090147bf-d7ef-4c65-8535-64c461d542ae",
+      "action": "suspend_test_account",
+      "parameters": {
+        "username": "lab_restricted"
+      },
+      "blocked_reason": null
+    }
+  ],
+  "responses_created": 0,
+  "cleanup": {
+    "run_status": "cleaned_up"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "eventVersion": "1.09",
+  "userIdentity": {
+    "type": "AssumedRole",
+    "principalId": "AROAEXAMPLERESPONDER:cal-d4-responder-5e6f7a8b",
+    "arn": "arn:aws:sts::123456789012:assumed-role/cal-d4-responder/cal-d4-responder-5e6f7a8b",
+    "accountId": "123456789012",
+    "accessKeyId": "ASIAIOSFODNN7EXAMPLE",
+    "sessionContext": {
+      "sessionIssuer": {
+        "type": "Role",
+        "principalId": "AROAEXAMPLERESPONDER",
+        "arn": "arn:aws:iam::123456789012:role/cal-d4/cal-d4-responder",
+        "accountId": "123456789012",
+        "userName": "cal-d4-responder"
+      }
+    }
+  },
+  "eventTime": "2026-12-10T12:06:00Z",
+  "eventSource": "iam.amazonaws.com",
+  "eventName": "AttachRolePolicy",
+  "awsRegion": "us-east-1",
+  "sourceIPAddress": "203.0.113.10",
+  "userAgent": "Boto3/1.44.22 md/Botocore#1.44.22",
+  "requestParameters": {"roleName": "cal-d4-lab", "policyArn": "arn:aws:iam::aws:policy/AWSDenyAll"},
+  "responseElements": null,
+  "requestID": "0d1e2f3a-0000-4000-8000-000000000002",
+  "eventID": "6f2a1b3c-0000-4000-8000-00000000000b",
+  "readOnly": false,
+  "eventType": "AwsApiCall",
+  "managementEvent": true,
+  "recipientAccountId": "123456789012",
+  "eventCategory": "Management"
+}
