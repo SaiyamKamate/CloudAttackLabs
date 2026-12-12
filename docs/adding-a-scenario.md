@@ -94,6 +94,7 @@ response:
 | `temporary_rate_limit` | `shopcloud` | `max_attempts` (whole number, 1–198), `window_seconds` (whole number, 1–3600); otherwise 409 `invalid_response_parameters` | `login_returns_429` | `disable_rate_limit` or `reset_target_state`, or lab reset |
 | `suspend_test_account` | `shopcloud` | none (the account is the one lab test account the incident's `authorization_denied` events name) | `login_refused_account_disabled` | `reset_target_state`, or lab reset |
 | `stop_container` | `test_container` | none (the container comes from the incident's events) | `container_not_running` | `recreate_test_container`, or lab reset |
+| `quarantine_iam_role` | `aws_iam` (cloud scenarios only) | none (the role, policy and principal are fixed in code) | `lab_role_quarantined` | verified rollback, or `reset_iam_lab_role` ([aws-iam-lab.md](aws-iam-lab.md) 5c) |
 
 `isolate_container` is accepted by the loader, but it is not implemented: requesting it gives 409 `action_not_supported`.
 
@@ -176,7 +177,7 @@ default_threshold: 5               # fallbacks; the scenario's detection wins
 default_window_seconds: 60
 ```
 
-`group_by` and `match` may use `source_ip`, `username`, `resource`, or `raw.<name>` for a field of the original log record. The rule fires when one group has `threshold` events within `window_seconds`, and makes one alert per run and group. An invalid rule file is skipped and logged; a scenario whose rule is missing runs normally but raises no alert (the backend logs "detection rule ... not found").
+`group_by` and `match` may use `source_ip`, `username`, `resource`, `actor`, `action`, `outcome`, or `raw.<name>` for a field of the original log record. The rule fires when one group has `threshold` events within `window_seconds`, and makes one alert per run and group. An invalid rule file is skipped and logged; a scenario whose rule is missing runs normally but raises no alert (the backend logs "detection rule ... not found").
 
 Choose the threshold so that the scenario crosses it clearly and normal use does not: `authentication_abuse` sends 20 failed logins against a threshold of 10. Remember that all ShopCloud traffic shares one source IP (see [known limitations](known-limitations.md#every-source-ip-is-the-docker-gateway-address)), so a rule grouped by `source_ip` will also count anyone else using the shop during the run.
 

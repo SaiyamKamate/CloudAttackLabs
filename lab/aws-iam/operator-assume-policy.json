@@ -1,0 +1,15 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AssumeCloudAttackLabRoles",
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": [
+        "arn:aws:iam::${ACCOUNT_ID}:role/cal-d4/cal-d4-monitor",
+        "arn:aws:iam::${ACCOUNT_ID}:role/cal-d4/cal-d4-scenario",
+        "arn:aws:iam::${ACCOUNT_ID}:role/cal-d4/cal-d4-responder"
+      ]
+    }
+  ]
+}

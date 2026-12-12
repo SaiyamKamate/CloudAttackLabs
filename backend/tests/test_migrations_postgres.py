@@ -234,3 +234,38 @@ def test_0006_turns_existing_responses_into_one_action_plans(pg):
         kept = dict(conn.execute(text("SELECT id, status FROM response_actions")).all())
     assert kept == {verified: "verified", rejected: "rejected", failed: "failed"}
     alembic("upgrade", "head")  # and up again
+
+
+def test_0007_adds_cloud_authorizations_with_one_active_row_per_lab(pg):
+    from sqlalchemy.exc import IntegrityError
+
+    alembic("upgrade", "0006")
+    lab_id = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+    with pg.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO labs (id, name, target, environment, status, created_at, updated_at) "
+            "VALUES (:id, 'aws-iam-lab', 'aws_iam', 'aws', 'created', :now, :now)"), {"id": lab_id, "now": now})
+
+    alembic("upgrade", "0007")
+    insert = text(
+        "INSERT INTO cloud_experiment_authorizations (id, lab_id, status, account_id, region, role_path, role_name, "
+        "scenario_ids, max_runs, runs_used, max_attempts, scope_fingerprint, acknowledgement, granted_by, "
+        "created_at, expires_at) VALUES (:id, :lab, :status, '123456789012', 'us-east-1', '/cal-d4/', "
+        "'cal-d4-lab', '[\"iam_policy_modification\"]', 1, 0, 1, :fp, 'ack', 'admin', :now, :now)")
+    row = {"lab": lab_id, "fp": "0" * 64, "now": now}
+    with pg.begin() as conn:
+        conn.execute(insert, {**row, "id": uuid.uuid4(), "status": "active"})
+        conn.execute(insert, {**row, "id": uuid.uuid4(), "status": "revoked"})
+        conn.execute(insert, {**row, "id": uuid.uuid4(), "status": "expired"})
+    with pytest.raises(IntegrityError):
+        with pg.begin() as conn:
+            conn.execute(insert, {**row, "id": uuid.uuid4(), "status": "active"})
+    indexes = {i["name"]: i for i in inspect(pg).get_indexes("cloud_experiment_authorizations")}
+    assert indexes["uq_cloud_authorizations_one_active"]["unique"]
+
+    alembic("downgrade", "0006")
+    assert "cloud_experiment_authorizations" not in inspect(pg).get_table_names()
+    with pg.connect() as conn:
+        assert conn.execute(text("SELECT name FROM labs")).scalar_one() == "aws-iam-lab"  # untouched
+    alembic("upgrade", "head")  # and up again

@@ -104,6 +104,7 @@ class TelemetryIngestor:
         *,
         grace_seconds: float = 3,
         normalizer: Optional[Callable[..., Optional[NormalizedEvent]]] = None,
+        start_tolerance_seconds: float = 0.0,
     ) -> None:
         # How one record becomes an event; ShopCloud's mapping unless the source needs another.
         self.normalizer = normalizer or normalize
@@ -111,6 +112,9 @@ class TelemetryIngestor:
         self.source = source
         self.ctx = ctx
         self.grace = timedelta(seconds=grace_seconds)
+        # A source whose times are coarser than the run's start (CloudTrail: whole seconds)
+        # may stamp the run's first record just before it; accept that much earlier.
+        self.start_tolerance = timedelta(seconds=start_tolerance_seconds)
 
     def ingest(self) -> IngestResult:
         result = IngestResult()
@@ -151,7 +155,7 @@ class TelemetryIngestor:
             if event is None:
                 result.skipped += 1
                 continue
-            if event.timestamp < window_start or event.timestamp > window_end:
+            if event.timestamp < window_start - self.start_tolerance or event.timestamp > window_end:
                 result.outside_window += 1
                 continue  # before this run started or after it finished; not ours
             request_id = request_id_of(event.raw_event_reference)

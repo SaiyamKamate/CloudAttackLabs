@@ -9,7 +9,7 @@ These are outside version 1.0, as planned in the project guide (section 2, "Vers
 | Not built | Status in the project guide |
 |---|---|
 | Kubernetes | Deferred. `LabAdapter` (`backend/app/lab_manager/adapter.py`) is the interface a Kubernetes adapter would implement |
-| AWS, Azure, GCP | Deferred to later releases (AWS is Phase 5 of the [roadmap](architecture/PHASE0_AUDIT_AND_ROADMAP.md)). Listed as unavailable connection methods in Target Management |
+| AWS, Azure, GCP | Azure and GCP: deferred. AWS: partial. A ShopCloud on EC2 can be a registered external target (demonstrated, [demos/ec2-shopcloud.md](demos/ec2-shopcloud.md)); the AWS IAM lab with CloudTrail detection is implemented locally and tested with simulated AWS only, never run in AWS ([aws-iam-lab.md](aws-iam-lab.md)). A general AWS connector is Phase 5 of the [roadmap](architecture/PHASE0_AUDIT_AND_ROADMAP.md). Cloud connection methods are listed as unavailable in Target Management |
 | Machine learning | Out of scope. Detection is rule-based and the risk score is an explained sum of factors from a versioned model file |
 | Prometheus | Optional, "add if time permits". Not added |
 | `isolate_container` response | Accepted in a scenario file, but requesting it gives 409 `action_not_supported` |

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Callable
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -20,6 +21,7 @@ from .service import ScenarioService
 from ..targets.resolve import get_client_factory
 from ..targets.service import ClientFactory
 from ..auth.deps import get_current_user, require_operator
+from ..cloud_lab.aws import AwsClients, default_aws_clients
 from ..models import User
 
 router = APIRouter(tags=["scenarios"])
@@ -32,12 +34,25 @@ def get_scenario_engine() -> ScenarioEngine:
         settings.scenarios_dir,
         set(settings.lab_targets) | set(settings.container_targets),
         set(settings.container_targets),
+        {"aws_iam"} if settings.aws_lab.enabled else set(),
     )
 
 
 @lru_cache
 def get_detection_engine() -> DetectionEngine:
     return DetectionEngine(get_settings().rules_dir)
+
+
+def get_aws_clients(settings: Settings = Depends(get_settings)) -> Callable[[], AwsClients]:
+    """Builds the AWS IAM lab's clients only when a cloud run or its cleanup needs them."""
+    return lambda: default_aws_clients(settings.aws_lab)
+
+
+def get_aws_sleep() -> Callable[[float], None]:
+    """The wait between probe retries (tests make it instant)."""
+    import time
+
+    return time.sleep
 
 
 def get_service(
@@ -49,10 +64,13 @@ def get_service(
     detection: DetectionEngine = Depends(get_detection_engine),
     client_factory: ClientFactory = Depends(get_client_factory),
     user: User = Depends(get_current_user),
+    aws_clients: Callable[[], AwsClients] = Depends(get_aws_clients),
+    aws_sleep: Callable[[float], None] = Depends(get_aws_sleep),
 ) -> ScenarioService:
     return ScenarioService(
         session, engine, target_clients, settings, adapter, detection,
-        client_factory=client_factory, actor=user.username,
+        client_factory=client_factory, actor=user.username, aws_clients=aws_clients,
+        aws_sleep=aws_sleep,
     )
 
 
@@ -68,7 +86,8 @@ def get_scenario(scenario_id: str, service: ScenarioService = Depends(get_servic
 
 @router.post("/labs/{lab_id}/runs", response_model=RunOut, status_code=201, dependencies=[Depends(require_operator)])
 def start_run(lab_id: UUID, body: RunCreate, service: ScenarioService = Depends(get_service)):
-    return service.start_run(lab_id, body.scenario_id)
+    return service.start_run(lab_id, body.scenario_id, authorization_id=body.authorization_id,
+                             confirm_scope_fingerprint=body.confirm_scope_fingerprint)
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)

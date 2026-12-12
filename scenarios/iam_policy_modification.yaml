@@ -1,0 +1,66 @@
+schema_version: "1.0"
+id: iam_policy_modification
+name: Suspicious IAM Policy Modification
+category: cloud_iam
+description: >
+  In the AWS IAM lab only: puts one predefined inline policy, cal-d4-marker, on
+  the lab's own IAM role (/cal-d4/cal-d4-lab), the way an intruder would grant a
+  role extra permissions. Checks, with three fixed probes as the lab role, that
+  the change took effect inside the role's permissions boundary, then that
+  CloudTrail records it and the detection rule fires. Needs an active experiment
+  authorization, the lab switched on, and live AWS operations allowed.
+version: 1.0.0
+target: aws_iam
+type: cloud
+
+requires: []
+
+prerequisites:
+  # As the monitor role: STS reports the authorized, allow-listed account and region.
+  - check: aws_identity
+  # The role is exactly the baseline: boundary, cal-d4-baseline the only attached
+  # policy (expected ARN and document), no inline policy, probes P1 allow, P2 and P3 deny.
+  - check: iam_lab_baseline
+
+execution:
+  # Runs inside the backend with a handle that can only write the fixed marker and
+  # run the fixed probes (IamScenarioHandle, backend/app/cloud_lab/experiment.py). The policy's name and
+  # document are fixed in backend/app/cloud_lab/policies.py; nothing here sets them.
+  script: iam_policy_modification.py
+  timeout_seconds: 120
+  parameters:
+    attempts: 1
+
+expected_telemetry:
+  # The marker write, from CloudTrail Event history (it arrives minutes late; the
+  # run waits for it, up to CLOUDTRAIL_SETTLE_TIMEOUT_SECONDS).
+  - source: cloud
+    event_type: iam_policy_changed
+    min_count: 1
+
+detection:
+  rule: suspicious_iam_policy_change
+  threshold: 1
+  window_seconds: 300
+
+response:
+  # Attach the AWS-managed AWSDenyAll to the lab role (as cal-d4-responder), after a
+  # separate approval. Nothing is configurable: the role, the policy and the
+  # principal are fixed in code. Rollback detaches it only if the captured
+  # pre-response state shows it was not attached before.
+  action: quarantine_iam_role
+  requires_approval: true
+  parameters: {}
+  verification:
+    check: lab_role_quarantined
+    description: >
+      As the monitor role, AWSDenyAll is listed on the lab role on consecutive
+      reads, and the lab role's own probes P1, P2 and P3 are all denied.
+
+cleanup:
+  enabled: true
+  steps:
+    # Delete cal-d4-marker and prove it gone (ListRolePolicies and GetRolePolicy),
+    # lift a quarantine only if the captured pre-response state allows it, then
+    # verify the baseline. Never touches cal-d4-baseline (docs/aws-iam-lab.md 5b).
+    - reset_iam_lab_role

@@ -1,0 +1,51 @@
+# The optional AWS IAM lab (demonstration 4). Opt-in: used only when named explicitly,
+#
+#   docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d --build backend
+#
+# and inert until live operations are switched on in .env. What this file changes:
+# - builds the backend with the AWS SDK (WITH_AWS=true) as its own image,
+#   cloudattacklab-backend-aws, always built locally (never pulled). The default image,
+#   cloudattacklab-backend, is never replaced by it, so a plain `docker compose up`
+#   keeps running without the AWS SDK;
+# - passes the AWS lab settings from .env, every switch defaulting to off;
+# - mounts ONE host folder, read-only, holding only an AWS config (and optionally
+#   credentials) file for the dedicated cal-d4 profile (docs/aws-iam-lab.md section 7);
+# - turns off every other credential source: no instance role, no environment keys.
+# No credential is ever put in .env, in this file or in the database. Remove the
+# override (run with docker-compose.yml alone) to remove AWS access entirely.
+#
+# Compose takes variables exported in your shell before .env: an AWS_* variable exported
+# in the shell that runs `docker compose` overrides the value in .env. Check with
+# `env | grep ^AWS_` (names only) before starting.
+services:
+  backend:
+    image: cloudattacklab-backend-aws
+    pull_policy: build
+    build:
+      args:
+        WITH_AWS: "true"
+    environment:
+      AWS_LAB_ENABLED: ${AWS_LAB_ENABLED:-false}
+      AWS_LIVE_OPERATIONS: ${AWS_LIVE_OPERATIONS:-false}
+      AWS_ALLOWED_ACCOUNTS: ${AWS_ALLOWED_ACCOUNTS:-}
+      AWS_ALLOWED_REGIONS: ${AWS_ALLOWED_REGIONS:-}
+      AWS_LAB_PROFILE: ${AWS_LAB_PROFILE:-cal-d4}
+      AWS_LAB_MONITOR_ROLE_ARN: ${AWS_LAB_MONITOR_ROLE_ARN:-}
+      AWS_LAB_SCENARIO_ROLE_ARN: ${AWS_LAB_SCENARIO_ROLE_ARN:-}
+      AWS_LAB_RESPONDER_ROLE_ARN: ${AWS_LAB_RESPONDER_ROLE_ARN:-}
+      CLOUDTRAIL_SETTLE_INTERVAL_SECONDS: ${CLOUDTRAIL_SETTLE_INTERVAL_SECONDS:-30}
+      CLOUDTRAIL_SETTLE_TIMEOUT_SECONDS: ${CLOUDTRAIL_SETTLE_TIMEOUT_SECONDS:-900}
+      AWS_OWNERSHIP_SETTLE_SECONDS: ${AWS_OWNERSHIP_SETTLE_SECONDS:-900}
+      # The profile files, from the read-only mount below; nothing else.
+      AWS_CONFIG_FILE: /run/aws/config
+      AWS_SHARED_CREDENTIALS_FILE: /run/aws/credentials
+      # Never fall back to an EC2 instance role (the backend may run on an EC2 host).
+      AWS_EC2_METADATA_DISABLED: "true"
+    volumes:
+      # The folder must exist on the host and hold only the cal-d4 profile; read-only.
+      - type: bind
+        source: ${AWS_LAB_CONFIG_DIR:?set AWS_LAB_CONFIG_DIR in .env to the folder holding the cal-d4 AWS profile}
+        target: /run/aws
+        read_only: true
+        bind:
+          create_host_path: false

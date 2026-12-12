@@ -127,12 +127,8 @@ class ContainerHandle:
         return self._run()
 
 
-def execute_container_script(script_path: Path, handle: ContainerHandle, timeout_seconds: int) -> RunResult:
-    """Load a container scenario's script and call its `run(handle)`, bounded by the timeout.
-
-    The script returns its summary as a dict. A non-zero `exit_code` in it, an
-    exception, or running past the timeout makes the run fail.
-    """
+def _start_in_process(script_path: Path, handle, kind: str):
+    """Load the script and call its `run(handle)` on a daemon thread. Returns (thread, outcome)."""
     import importlib.util
     import threading
 
@@ -145,13 +141,23 @@ def execute_container_script(script_path: Path, handle: ContainerHandle, timeout
             spec.loader.exec_module(module)
             run = getattr(module, "run", None)
             if not callable(run):
-                raise RuntimeError(f"{script_path.name} has no run(container) function")
+                raise RuntimeError(f"{script_path.name} has no run({kind}) function")
             outcome["summary"] = run(handle)
         except Exception as exc:  # reported on the run, never raised into the engine
             outcome["error"] = f"{type(exc).__name__}: {exc}"
 
     worker = threading.Thread(target=target, name=f"script-{script_path.stem}", daemon=True)
     worker.start()
+    return worker, outcome
+
+
+def execute_container_script(script_path: Path, handle: ContainerHandle, timeout_seconds: int) -> RunResult:
+    """Load a container scenario's script and call its `run(handle)`, bounded by the timeout.
+
+    The script returns its summary as a dict. A non-zero `exit_code` in it, an
+    exception, or running past the timeout makes the run fail.
+    """
+    worker, outcome = _start_in_process(script_path, handle, "container")
     worker.join(timeout_seconds)
     if worker.is_alive():
         return RunResult(outcome="failed", summary=None, error=f"script timed out after {timeout_seconds}s")
@@ -165,4 +171,37 @@ def execute_container_script(script_path: Path, handle: ContainerHandle, timeout
         return RunResult(
             outcome="failed", summary=summary, error=f"the command in the test container exited with {exit_code}"
         )
+    return RunResult(outcome="completed", summary=summary, error=None, exit_code=0)
+
+
+# --- cloud scenarios ---------------------------------------------------------
+# After a timeout, how long to wait for the script's thread to finish its current AWS
+# call (each is bounded by the client's timeouts) before reporting it as still running.
+CLOUD_STOP_GRACE_SECONDS = 45
+
+
+def execute_cloud_script(
+    script_path: Path, handle, timeout_seconds: int, *, stop_grace_seconds: float = CLOUD_STOP_GRACE_SECONDS
+) -> RunResult:
+    """Run a cloud scenario's script in-process with its IamScenarioHandle, bounded by the timeout.
+
+    The handle is always closed when this returns, so the script can change nothing
+    afterwards. On a timeout it is closed first, then the thread gets a bounded grace to
+    finish the AWS call it is in; cleanup must only start after that.
+    """
+    worker, outcome = _start_in_process(script_path, handle, "handle")
+    worker.join(timeout_seconds)
+    handle.close()
+    if worker.is_alive():
+        worker.join(stop_grace_seconds)
+        still = " and its thread is still running; check the lab role before cleanup" if worker.is_alive() else ""
+        return RunResult(outcome="failed", summary=None, error=f"script timed out after {timeout_seconds}s{still}")
+    if "error" in outcome:
+        return RunResult(outcome="failed", summary=None, error=f"script failed: {outcome['error']}")
+    summary = outcome.get("summary")
+    if not isinstance(summary, dict):
+        return RunResult(outcome="failed", summary=None, error="script did not return a summary dict")
+    if summary.get("exit_code") != 0:
+        return RunResult(outcome="failed", summary=summary,
+                         error=f"the IAM scenario failed: {summary.get('error') or 'exit code ' + str(summary.get('exit_code'))}")
     return RunResult(outcome="completed", summary=summary, error=None, exit_code=0)

@@ -1,0 +1,62 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WriteMarkerOnLabRoleOnly",
+      "Effect": "Allow",
+      "Action": "iam:PutRolePolicy",
+      "Resource": "arn:aws:iam::${ACCOUNT_ID}:role/cal-d4/cal-d4-lab"
+    },
+    {
+      "Sid": "DenyPutRolePolicyElsewhere",
+      "Effect": "Deny",
+      "Action": "iam:PutRolePolicy",
+      "NotResource": "arn:aws:iam::${ACCOUNT_ID}:role/cal-d4/cal-d4-lab"
+    },
+    {
+      "Sid": "DenyManagedPolicyChanges",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreatePolicy",
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicy",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+        "iam:TagPolicy",
+        "iam:UntagPolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:AttachUserPolicy",
+        "iam:DetachUserPolicy",
+        "iam:AttachGroupPolicy",
+        "iam:DetachGroupPolicy"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyRoleShapeChanges",
+      "Effect": "Deny",
+      "Action": [
+        "iam:PutRolePermissionsBoundary",
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:UpdateRole",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:PassRole",
+        "iam:PutUserPolicy",
+        "iam:PutGroupPolicy",
+        "iam:DeleteRolePolicy"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyEverythingElse",
+      "Effect": "Deny",
+      "NotAction": "iam:PutRolePolicy",
+      "Resource": "*"
+    }
+  ]
+}

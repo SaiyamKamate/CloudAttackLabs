@@ -16,7 +16,7 @@ from ..lab_manager.router import get_adapter, get_target_clients
 from ..lab_manager.target import TargetClient
 from ..models import AuditLog
 from ..scenario_engine.engine import ScenarioEngine
-from ..scenario_engine.router import get_scenario_engine
+from ..scenario_engine.router import get_aws_clients, get_aws_sleep, get_scenario_engine
 from .api_schemas import AuditOut, ResponseOut
 from .service import ResponseManager
 from ..targets.resolve import get_client_factory
@@ -35,10 +35,13 @@ def get_response_manager(
     settings: Settings = Depends(get_settings),
     client_factory: ClientFactory = Depends(get_client_factory),
     user: User = Depends(get_current_user),
+    aws_clients=Depends(get_aws_clients),
+    aws_sleep=Depends(get_aws_sleep),
 ) -> ResponseManager:
     return ResponseManager(
         session, engine, target_clients, adapter=adapter, container_targets=settings.container_targets,
-        settings=settings, client_factory=client_factory, actor=user.username, user=user,
+        settings=settings, client_factory=client_factory, actor=user.username, user=user, aws_clients=aws_clients,
+        aws_sleep=aws_sleep,
     )
 
 

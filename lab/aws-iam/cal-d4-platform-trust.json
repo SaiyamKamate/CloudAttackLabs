@@ -1,0 +1,18 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OperatorPrincipalOnly",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "${OPERATOR_PRINCIPAL_ARN}"
+      },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringLike": {
+          "sts:RoleSessionName": "cal-d4-*"
+        }
+      }
+    }
+  ]
+}

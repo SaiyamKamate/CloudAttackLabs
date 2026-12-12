@@ -1,0 +1,6 @@
+# Optional: only for the AWS IAM lab (demonstration 4), and for its tests (botocore
+# Stubber). The platform runs without it; the AWS lab then reports that boto3 is missing.
+# Installed into the backend image only with the build argument WITH_AWS=true (docker-compose.aws.yml).
+# Exact pins: app/cloud_lab/readiness.py refuses any other boto3 version for live operations.
+boto3==1.44.22
+botocore==1.44.22

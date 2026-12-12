@@ -1,0 +1,23 @@
+id: suspicious_iam_policy_change
+# Fires when a principal changes what an IAM identity in the AWS IAM lab may do:
+# an inline policy put on, or a managed policy attached to, the lab role, or a new
+# or default version of one of the lab's managed policies (MITRE ATT&CK T1098,
+# Account Manipulation). Events come from CloudTrail; deletes and detaches only
+# take permissions away and are not collected. CloudAttackLab's own responder
+# and monitor roles are bookkeeping and never reach this rule.
+event_type: iam_policy_changed
+# One group per principal (a short name, never an ARN) and lab resource.
+group_by:
+  - actor
+  - resource
+# Only changes AWS accepted; a denied attempt is recorded but does not alert.
+match:
+  outcome: success
+severity: high
+title: Suspicious IAM policy change
+description: >
+  A principal changed the permissions of an IAM identity in the AWS IAM lab. One
+  accepted change is enough: in an account where permissions are managed by
+  infrastructure code, any manual policy change on a protected role is suspect.
+default_threshold: 1
+default_window_seconds: 300

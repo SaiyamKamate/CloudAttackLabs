@@ -48,6 +48,7 @@ class ActionContext:
     container_id: Optional[str] = None      # from the incident's evidence
     username: str = "lab_user"              # the scenario's test account, for verification logins
     sleep: Callable[[float], None] = time.sleep
+    aws: Optional[Any] = None               # the AWS IAM lab only (aws_adapter.AwsActionContext)
 
 
 @dataclass
@@ -89,6 +90,10 @@ class ResponseAdapter(ABC):
     @abstractmethod
     def verify_rollback(self, spec: ActionSpec, parameters: dict[str, Any], pre_state: dict[str, Any],
                         ctx: ActionContext) -> Outcome: ...
+
+    def check_rollback(self, spec: ActionSpec, parameters: dict[str, Any], pre_state: dict[str, Any],
+                       ctx: ActionContext) -> None:
+        """Refuse (ResponseRefused) before anything is recorded or changed. Default: nothing to check."""
 
 
 class ShopCloudRateLimitAdapter(ResponseAdapter):
@@ -370,9 +375,12 @@ class DockerTestContainerAdapter(ResponseAdapter):
         return Outcome(PASSED if info.running else FAILED, detail)
 
 
+from .aws_adapter import AwsIamQuarantineAdapter  # noqa: E402  (it builds on the classes above)
+
 ADAPTERS: dict[str, ResponseAdapter] = {
     adapter.kind: adapter
-    for adapter in (ShopCloudRateLimitAdapter(), ShopCloudAccountAdapter(), DockerTestContainerAdapter())
+    for adapter in (ShopCloudRateLimitAdapter(), ShopCloudAccountAdapter(), DockerTestContainerAdapter(),
+                    AwsIamQuarantineAdapter())
 }
 
 

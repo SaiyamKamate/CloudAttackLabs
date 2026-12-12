@@ -18,6 +18,13 @@ from .event import EventSource, EventType
 MAX_ATTEMPTS = 200
 MIN_INTERVAL_SECONDS = 0.1
 MAX_TIMEOUT_SECONDS = 600
+# A cloud scenario's script only writes a fixed marker and probes: keep it short.
+MAX_CLOUD_TIMEOUT_SECONDS = 180
+MAX_CLOUD_ATTEMPTS = 3
+CLOUD_PREREQUISITES = {"aws_identity", "iam_lab_baseline"}
+CLOUD_CLEANUP_STEP = "reset_iam_lab_role"
+CLOUD_RESPONSE_ACTION = "quarantine_iam_role"
+CLOUD_RESPONSE_CHECK = "lab_role_quarantined"
 
 ID_PATTERN = r"^[a-z][a-z0-9_]*$"
 
@@ -34,6 +41,9 @@ class ScenarioType(str, Enum):
     # detection rule. Used to measure what normal traffic, sent from outside the
     # platform, would raise (false positives).
     observation = "observation"
+    # Acts on the AWS IAM lab's one fixed role through fixed operations only
+    # (cloud_lab/handle.py); needs an active experiment authorization.
+    cloud = "cloud"
 
 
 class Capability(str, Enum):
@@ -51,6 +61,8 @@ class PrerequisiteCheck(str, Enum):
     http_health = "http_health"              # target health endpoint answers 200
     container_running = "container_running"  # named container is up
     test_account = "test_account"            # named test account can log in
+    aws_identity = "aws_identity"            # STS: the authorized account and region, as the monitor role
+    iam_lab_baseline = "iam_lab_baseline"    # the lab role is exactly the baseline (policies and probes)
 
 
 class ResponseActionType(str, Enum):
@@ -58,6 +70,7 @@ class ResponseActionType(str, Enum):
     suspend_test_account = "suspend_test_account"
     stop_container = "stop_container"
     isolate_container = "isolate_container"
+    quarantine_iam_role = "quarantine_iam_role"   # the AWS IAM lab only (a cloud scenario)
 
 
 class _Strict(BaseModel):
@@ -154,6 +167,13 @@ class ScenarioDefinition(_Strict):
 
     @model_validator(mode="after")
     def _type_rules(self) -> "ScenarioDefinition":
+        checks = {p.check for p in self.prerequisites}
+        if self.type == ScenarioType.cloud.value:
+            self._cloud_rules(checks)
+        elif checks & CLOUD_PREREQUISITES:
+            raise ValueError("aws_identity and iam_lab_baseline are prerequisites of a cloud scenario only")
+        elif self.response is not None and self.response.action == CLOUD_RESPONSE_ACTION:
+            raise ValueError(f"{CLOUD_RESPONSE_ACTION} is the response of a cloud scenario only")
         if self.type != ScenarioType.observation.value:
             if self.execution.script is None:
                 raise ValueError("execution.script is required (only an observation scenario has no script)")
@@ -174,6 +194,27 @@ class ScenarioDefinition(_Strict):
                 "a whole number from 1 to execution.timeout_seconds"
             )
         return self
+
+    def _cloud_rules(self, checks: set[str]) -> None:
+        if checks != CLOUD_PREREQUISITES:
+            raise ValueError("a cloud scenario's prerequisites must be exactly aws_identity and iam_lab_baseline")
+        if self.execution.timeout_seconds > MAX_CLOUD_TIMEOUT_SECONDS:
+            raise ValueError(f"a cloud scenario's timeout_seconds must be at most {MAX_CLOUD_TIMEOUT_SECONDS}")
+        # Nothing about the IAM change can come from the scenario file: only how many times to try.
+        extra = set(self.execution.parameters) - {"attempts"}
+        if extra:
+            raise ValueError(f"a cloud scenario takes only the parameter 'attempts', not: {', '.join(sorted(extra))}")
+        attempts = self.execution.parameters.get("attempts", 1)
+        if not (type(attempts) is int and 1 <= attempts <= MAX_CLOUD_ATTEMPTS):
+            raise ValueError(f"a cloud scenario's attempts must be a whole number from 1 to {MAX_CLOUD_ATTEMPTS}")
+        # The response is fixed too: the quarantine of the lab role, nothing to configure.
+        if self.response is not None and (
+                self.response.action != CLOUD_RESPONSE_ACTION or self.response.parameters
+                or self.response.verification.check != CLOUD_RESPONSE_CHECK):
+            raise ValueError(f"a cloud scenario's response must be exactly {CLOUD_RESPONSE_ACTION}, with no "
+                             f"parameters, verified by {CLOUD_RESPONSE_CHECK}")
+        if self.cleanup.steps != [CLOUD_CLEANUP_STEP]:
+            raise ValueError(f"a cloud scenario's cleanup must be exactly [{CLOUD_CLEANUP_STEP}]")
 
 
 def load_scenario(path: Union[str, Path], allowed_targets: set[str]) -> ScenarioDefinition:
