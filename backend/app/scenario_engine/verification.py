@@ -6,6 +6,10 @@ A scenario asks for it by naming a check in `execution.parameters`:
 
 A response action has its own verification, run by the Response Manager. The target is always the lab's
 configured target; nothing here comes from a request.
+
+methods_remain_refused sends PUT, PATCH and DELETE, so it is skipped, and reported as
+not passed, when the run's script already reported that the target accepted one of them
+or that the products changed (`method_control_failed`).
 """
 from __future__ import annotations
 
@@ -58,11 +62,15 @@ ACCOUNTLESS_CHECKS: dict[str, Callable[[TargetClient], dict[str, Any]]] = {
 
 
 def run_verification(
-    scenario: ScenarioDefinition, target: Optional[TargetClient], test_accounts: dict[str, str]
+    scenario: ScenarioDefinition,
+    target: Optional[TargetClient],
+    test_accounts: dict[str, str],
+    script_summary: Optional[dict[str, Any]] = None,
 ) -> Optional[dict[str, Any]]:
     """The verification result for this scenario, or None if it names no check.
 
     Never raises: a check that cannot be run is reported as not passed, with why.
+    `script_summary` is what the run's script reported, if anything.
     """
     name = scenario.execution.parameters.get(PARAMETER)
     if not name:
@@ -75,6 +83,10 @@ def run_verification(
     check = CHECKS.get(str(name))
     if check is None and accountless is None:
         return {**failed, "error": f"unknown verification check '{name}'"}
+    if accountless is not None and (script_summary or {}).get("method_control_failed"):
+        # The control is known to be broken: never repeat a request that may change data.
+        return {**failed, "still_refused": False, "skipped": True,
+                "error": "not run: the script already found the method control broken"}
     if target is None:
         return {**failed, "error": f"'{scenario.target}' is not a configured lab target"}
     password = test_accounts.get(username)

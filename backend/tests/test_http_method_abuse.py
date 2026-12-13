@@ -15,8 +15,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT / "tools"))
 
-from app.detection.rules import load_rule  # noqa: E402
+import evaluate  # noqa: E402
+from app.detection.rules import RuleError, load_rule, load_rules  # noqa: E402
 from app.lab_manager.target import HttpTargetClient  # noqa: E402
 from app.scenario_engine import runner  # noqa: E402
 from app.scenario_engine.engine import ScenarioEngine  # noqa: E402
@@ -66,14 +68,31 @@ def test_rule_loads():
     rule = load_rule(ROOT / "rules" / "http_method_abuse.yaml")
     assert rule.event_type == "method_not_allowed"
     assert rule.group_fields == ["source_ip", "raw.path"]
-    assert rule.match == {"raw.status": 405}
+    assert rule.match == {"raw.status": 405, "raw.method": ["PUT", "PATCH", "DELETE"]}
+    assert (rule.default_threshold, rule.default_window_seconds) == (5, 60)
+
+
+def test_the_other_rules_still_load_with_single_values():
+    rules = load_rules(ROOT / "rules")
+    assert set(rules) == {"http_method_abuse", "repeated_access_denied", "repeated_failed_logins",
+                          "suspicious_container_process", "suspicious_iam_policy_change"}
+    assert rules["repeated_access_denied"].match == {"raw.status": 403}
+
+
+@pytest.mark.parametrize("value", ["[]", "[[PUT]]", "{a: b}"])
+def test_a_match_value_that_is_not_a_value_or_a_list_of_values_is_rejected(tmp_path, value):
+    text = (ROOT / "rules" / "http_method_abuse.yaml").read_text(encoding="utf-8")
+    path = tmp_path / "http_method_abuse.yaml"
+    path.write_text(text.replace("[PUT, PATCH, DELETE]", value), encoding="utf-8")
+    with pytest.raises(RuleError):
+        load_rule(path)
 
 
 # --- detection ----------------------------------------------------------------
-def refusals(count, *, path="/api/products", start=0, spacing=1):
+def refusals(count, *, path="/api/products", start=0, spacing=1, methods=METHODS):
     return [
         log_record("method_not_allowed", 405, username=None, path=path, offset=start + i * spacing,
-                   method=METHODS[i % 3])
+                   method=methods[i % len(methods)])
         for i in range(count)
     ]
 
@@ -117,6 +136,45 @@ def test_normal_requests_and_other_refusals_do_not_count(db, scenario):
                     for n in range(10)]
     add_records(db, run, records)
     assert detect(db, run, scenario) == []
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_each_watched_method_alone_raises_the_alert(db, scenario, method):
+    run = make_run(db)
+    add_records(db, run, refusals(5, methods=(method,)))
+    assert [a.event_count for a in detect(db, run, scenario)] == [5]
+
+
+@pytest.mark.parametrize("method", ["HEAD", "OPTIONS", "POST", "GET"])
+def test_other_refused_methods_do_not_count(db, scenario, method):
+    run = make_run(db)
+    add_records(db, run, refusals(20, methods=(method,)))
+    assert detect(db, run, scenario) == []
+
+
+def test_head_and_options_do_not_top_up_a_count_below_the_threshold(db, scenario):
+    run = make_run(db)
+    add_records(db, run, refusals(4) + refusals(10, start=4, methods=("HEAD", "OPTIONS")))
+    assert detect(db, run, scenario) == []
+    # Nor are they part of the evidence once the threshold is reached.
+    other = make_run(db)
+    add_records(db, other, refusals(5) + refusals(10, start=5, methods=("HEAD", "OPTIONS")))
+    (alert,) = detect(db, other, scenario)
+    assert alert.event_count == 5 and {e.raw["method"] for e in alert.events} == set(METHODS)
+
+
+def test_the_evaluation_tool_counts_the_same_methods_as_the_rule():
+    rule = load_rule(ROOT / "rules" / "http_method_abuse.yaml")
+    assert list(evaluate.HTTP_METHOD_ABUSE_METHODS) == rule.match["raw.method"]
+
+    def row(method):
+        events = [{"event_type": "method_not_allowed", "source_ip": "172.20.0.5", "action": f"{method} /api/products",
+                   "timestamp": f"2026-12-13T12:00:0{i}Z"} for i in range(5)]
+        check = {"rule": rule.id, "threshold": 5, "window_seconds": 60}
+        return evaluate.false_positive_table({"events": events, "report": {"detection": {"rules": [check]}}})["per_rule"][0]
+
+    assert [(row(m)["benign_events"], row(m)["peak_in_one_window"]) for m in METHODS] == [(5, 5)] * 3
+    assert [(row(m)["benign_events"], row(m)["peak_in_one_window"]) for m in ("HEAD", "OPTIONS")] == [(0, 0)] * 2
 
 
 # --- the script, run for real against a local stand-in for ShopCloud --------
@@ -273,6 +331,22 @@ def test_verification_that_cannot_read_the_products_is_not_passed(shop, scenario
     assert _Shop.seen == []
 
 
+@pytest.mark.parametrize("broken", ["accepts the method", "changes the products"])
+def test_nothing_more_is_sent_once_the_script_found_the_control_broken(shop, scenario, broken):
+    if broken == "accepts the method":
+        _Shop.write_status = 200
+    else:
+        _Shop.changes = True
+    summary = run_script(shop).summary
+    assert summary["method_control_failed"] is True
+    sent = list(_Shop.seen)
+
+    result = run_verification(scenario, HttpTargetClient(shop, "unused-token"), {}, summary)
+    assert _Shop.seen == sent  # no further PUT, PATCH or DELETE
+    assert result["passed"] is False and result["still_refused"] is False and result["skipped"] is True
+    assert "not run" in result["error"]
+
+
 # --- through the API ------------------------------------------------------------
 def good_summary():
     return {"scenario": SCENARIO_ID, "attempts_sent": 9, "refused_405": 9, "other": 0, "errors": 0,
@@ -311,3 +385,15 @@ def test_run_raises_the_alert_and_records_the_verification(client, rdb, adapter,
     assert refused.status_code == 409, refused.text
     assert report["post_run_verification"]["check"] == "methods_remain_refused"
     assert report["responses"] == []
+
+
+def test_a_run_whose_script_saw_an_accepted_method_fails_and_skips_the_check(client, rdb, target, monkeypatch):
+    broken = {**good_summary(), "attempts_sent": 1, "refused_405": 0, "other": 1, "accepted_2xx": 1,
+              "method_control_failed": True}
+    patch_script(monkeypatch, RunResult("failed", broken, "script exited with code 2: method control failed"))
+    lab = running_lab(client)
+    run = wait_terminal(client, start_run(client, lab["id"], SCENARIO_ID).json()["id"])
+    assert run["status"] == "failed" and "method control failed" in run["error"]
+    assert target.method_checks == 0  # the engine sent none of the methods
+    assert run["summary"]["verification"]["skipped"] is True
+    assert run["summary"]["verification"]["passed"] is False

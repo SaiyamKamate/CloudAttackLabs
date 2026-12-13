@@ -201,7 +201,7 @@ A rule is a YAML file in `rules/` (`detection/rules.py`), counting events of one
 
 - `event_type`: which events to count;
 - `group_by`: one field or a list, from `source_ip`, `username`, `resource`, `actor`, `action`, `outcome` or `raw.<field of the original record>`;
-- `match` (optional): keep only events with these values, for example `raw.status: 403`;
+- `match` (optional): keep only events with these values, for example `raw.status: 403`; a list accepts any of its values, for example `raw.method: [PUT, PATCH, DELETE]`;
 - `severity`, `title`, `description`, and fallback `default_threshold` and `default_window_seconds`.
 
 The threshold and window actually used come from the scenario's `detection` section (for an observation run, from the scenario that uses each rule; see above). An attack run is checked against its own rule only. The rule fires when one group reaches the threshold within the window; there is one alert per run and group, and every event of the group is linked to the alert (`alert_events`). Detection runs once, when the script has finished (or the observation has ended), not as a stream. The report's `detection_latency_seconds` is therefore the time from the threshold-crossing event to the alert, and mostly reflects how much of the run was left; see the [evaluation](evaluation-results.md#detection-latency).

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
-from typing import Optional, Union
+from typing import Annotated, Optional, Union
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -18,6 +18,11 @@ ID_PATTERN = r"^[a-z][a-z0-9_]*$"
 # A field a rule may read: a normalized event column, or `raw.<name>` for a
 # field of the original log record kept with the event.
 FIELD_PATTERN = r"^(source_ip|username|resource|actor|action|outcome|raw\.[a-z][a-z0-9_]*)$"
+
+
+# What `match` may ask of a field: one value, or a list of which any one will do.
+MatchValue = Union[bool, int, str]
+MatchList = Annotated[list[MatchValue], Field(min_length=1)]
 
 
 class RuleError(Exception):
@@ -33,7 +38,8 @@ class RuleDefinition(BaseModel):
 
     `group_by` is one field or a list of fields (events are grouped by the
     combination). `match`, if given, keeps only events whose fields equal the
-    listed values, e.g. `raw.status: 403`.
+    listed values, e.g. `raw.status: 403`. A list accepts any of its values, e.g.
+    `raw.method: [PUT, DELETE]`.
     """
 
     model_config = ConfigDict(extra="forbid", use_enum_values=True)
@@ -41,7 +47,7 @@ class RuleDefinition(BaseModel):
     id: str = Field(pattern=ID_PATTERN)
     event_type: EventType
     group_by: Union[str, list[str]] = "source_ip"
-    match: dict[str, Union[bool, int, str]] = Field(default_factory=dict)
+    match: dict[str, Union[MatchValue, MatchList]] = Field(default_factory=dict)
     severity: Severity = Severity.medium
     title: str = Field(min_length=3)
     description: str = Field(min_length=3)

@@ -106,7 +106,7 @@ execution:
     verification_check: access_remains_denied
 ```
 
-After the run, the engine repeats that check once and stores the result in the run's summary. The post-run checks are `access_remains_denied` (one more `GET /api/orders` as the scenario's `username`, still refused with 403) and `methods_remain_refused` (PUT, PATCH and DELETE once more on the product list, each refused with 405, with the products unchanged; it uses no account). `http_method_abuse` has only such a check and no response, because ShopCloud's own 405 already prevents the change.
+After the run, the engine repeats that check once and stores the result in the run's summary. The post-run checks are `access_remains_denied` (one more `GET /api/orders` as the scenario's `username`, still refused with 403) and `methods_remain_refused` (PUT, PATCH and DELETE once more on the product list, each refused with 405, with the products unchanged; it uses no account, and it is skipped and reported as not passed if the script already found the control broken). `http_method_abuse` has only such a check and no response, because ShopCloud's own 405 already prevents the change.
 
 ### Cleanup steps
 
@@ -177,7 +177,7 @@ default_threshold: 5               # fallbacks; the scenario's detection wins
 default_window_seconds: 60
 ```
 
-`group_by` and `match` may use `source_ip`, `username`, `resource`, `actor`, `action`, `outcome`, or `raw.<name>` for a field of the original log record. The rule fires when one group has `threshold` events within `window_seconds`, and makes one alert per run and group. An invalid rule file is skipped and logged; a scenario whose rule is missing runs normally but raises no alert (the backend logs "detection rule ... not found").
+`group_by` and `match` may use `source_ip`, `username`, `resource`, `actor`, `action`, `outcome`, or `raw.<name>` for a field of the original log record. A `match` value may be a list: any one of its values is accepted. The rule fires when one group has `threshold` events within `window_seconds`, and makes one alert per run and group. An invalid rule file is skipped and logged; a scenario whose rule is missing runs normally but raises no alert (the backend logs "detection rule ... not found").
 
 Choose the threshold so that the scenario crosses it clearly and normal use does not: `authentication_abuse` sends 20 failed logins against a threshold of 10. Remember that all ShopCloud traffic shares one source IP (see [known limitations](known-limitations.md#every-source-ip-is-the-docker-gateway-address)), so a rule grouped by `source_ip` will also count anyone else using the shop during the run.
 

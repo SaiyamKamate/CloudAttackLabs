@@ -232,7 +232,7 @@ After the run the engine sends each method once more: "Verification passed: /api
 
 The new alert is `http_method_abuse` with 9 events; opening an event shows its method, path and status. The incident's risk score is 48: 40 for a medium alert plus 2 × 4 events over the threshold of 5.
 
-**This scenario has no response action.** ShopCloud's own 405 is what prevents the change; CloudAttackLab detects the attempts and checks that the refusal still holds. If a method were accepted or the products changed, the run would end `failed` with `"method_control_failed": true`.
+**This scenario has no response action.** ShopCloud's own 405 is what prevents the change; CloudAttackLab detects the attempts and checks that the refusal still holds. If a method were accepted or the products changed, the run would end `failed` with `"method_control_failed": true`, and the check after the run would be skipped, so that nothing more is sent with those methods.
 
 Run **Cleanup** when you are done (`reset_target_state`).
 
@@ -297,7 +297,7 @@ Click **Authorize** and choose:
 
 | Field | Choices |
 |---|---|
-| Scenarios | Only the application scenarios whose capability is `supported` on this target (with ShopCloud 1.2.0: `authentication_abuse`, `unauthorized_resource_access`) |
+| Scenarios | Only the application scenarios whose capability is `supported` on this target (with ShopCloud 1.2.0: `authentication_abuse`, `unauthorized_resource_access`, `http_method_abuse`). `http_method_abuse` has been tested on a registered target only in-process; it has not been demonstrated on AWS EC2 |
 | Valid for | 15, 30 or 60 minutes (60 is the maximum) |
 | Maximum runs | 1, 2, 3 or 5 |
 

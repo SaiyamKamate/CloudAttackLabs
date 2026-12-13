@@ -19,6 +19,8 @@ from app.lab_manager.router import get_adapter, get_target_clients
 from app.lab_manager.target import HttpTargetClient
 from app.lab_manager.target_guard import GuardedTargetClient, TargetGuard, check_target_url
 from app.models import Lab, LabStatus
+from app.scenario_engine.engine import ScenarioEngine
+from app.scenario_engine.verification import run_verification
 from app.startup import check_lab_targets
 
 API = "/api/v1"
@@ -38,7 +40,7 @@ class _Recorder(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    do_GET = do_POST = _answer
+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = _answer
 
     def log_message(self, *args):  # keep test output quiet
         pass
@@ -157,6 +159,22 @@ def test_run_against_an_outside_server_is_refused_and_sends_nothing(outside_clie
     assert body["error"] == "target_url_refused"
     assert "http://127.0.0.1:9081" in body["detail"] and "port 9081" in body["detail"]
     assert outside_server == []  # not a single request reached the outside server
+
+
+def test_the_method_check_sends_nothing_to_a_refused_url(adapter, outside_server):
+    scenario = ScenarioEngine(REPO_ROOT / "scenarios", {"shopcloud"}).get("http_method_abuse")
+    url = f"http://127.0.0.1:{OUTSIDE_PORT}"
+    guard = TargetGuard({"shopcloud": url}, get_settings().lab_compose_file, adapter)
+    unguarded = HttpTargetClient(url, "lab-dev-token")
+
+    result = run_verification(scenario, GuardedTargetClient(unguarded, "shopcloud", guard), {})
+
+    assert result["passed"] is False and "is refused" in result["error"]
+    assert result["received"] == {"statuses": {}}
+    assert outside_server == []
+    # The guard is what stopped it: without it the same check does reach the server.
+    run_verification(scenario, unguarded, {})
+    assert outside_server == ["GET /api/products"]
 
 
 def test_lab_page_shows_the_refused_url_without_contacting_it(outside_client, db, outside_server):

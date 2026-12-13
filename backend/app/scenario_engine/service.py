@@ -694,7 +694,9 @@ class ScenarioService:
                 # keep the result with the run. Done after collection stops, so
                 # this request is not counted as part of the run's evidence.
                 summary = result.summary
-                verification = run_verification(scenario, http_target, self.settings.lab_test_accounts)
+                verification = run_verification(
+                    scenario, http_target, self.settings.lab_test_accounts, result.summary
+                )
                 if verification is not None:
                     summary = {**(summary or {}), "verification": verification}
 
