@@ -60,6 +60,21 @@ How they were captured: the browser pane inside the Claude desktop app, with the
 
 This one was supplied by the operator on 12 December 2026, after running the scenario, response and rollback, logged in as `demo-approver`. It is a 1600 × 758 JPEG, so the capture notes above do not apply to it. It contains no EXIF data. It was checked by eye for the same items; none appears.
 
+### HTTP Method Abuse: local run of 13 December 2026
+
+| Status | Screenshot | Page | What it shows |
+|---|---|---|---|
+| ☑ | [`http-method-abuse-incident-timeline.jpg`](../images/demos/http-method-abuse-incident-timeline.jpg) | `#/incidents/6284111f-b0b3-4f8c-8de9-e9498d55fb38` | Summary cards (9 events, 1 alert, risk **48 / 100**, response **"none requested"**) and the timeline, from scenario start to cleanup |
+| ☑ | [`http-method-abuse-incident-events.jpg`](../images/demos/http-method-abuse-incident-events.jpg) | Same incident, **Supporting events** | The 9 `method_not_allowed` events behind the alert |
+| ☑ | [`http-method-abuse-incident-risk.jpg`](../images/demos/http-method-abuse-incident-risk.jpg) | Same incident, risk assessment | Risk **48 / 100, MEDIUM**: 40 for severity, 8 for volume; no response requested |
+| ☑ | [`http-method-abuse-run-report.jpg`](../images/demos/http-method-abuse-run-report.jpg) | `#/runs/838307df-fcdb-47ea-b049-20c3e2950422` | Run cleaned up, 8.5 s, lab `evaluation`; verification passed: PUT, PATCH and DELETE answered 405 and the products did not change |
+| ☑ | [`http-method-abuse-run-detection.jpg`](../images/demos/http-method-abuse-run-detection.jpg) | Same run, script results and detection | 9 requests sent, 9 refused with 405; rule `http_method_abuse` (5 events in 60 s), 1 medium alert |
+| ☑ | [`http-method-abuse-run-verification-cleanup.jpg`](../images/demos/http-method-abuse-run-verification-cleanup.jpg) | Same run, end of the report | Post-run check `methods_remain_refused` passed; cleanup done (`reset_target_state`) |
+
+Run `838307df`, started from the dashboard by `admin` against the bundled local lab. The pages were captured after the run and its cleanup, without running the scenario again, at a 1024-pixel-wide viewport, and saved as 800 × 820 JPEG. Each image was checked by eye for the items above; none appears.
+
+This scenario has **no response action**: ShopCloud's own 405 prevents the change, and CloudAttackLab detects the attempts and checks that the methods are still refused. The timeline's "No such endpoint" is ShopCloud's wording for a 405 as well as a 404; `/api/products` exists. The scenario has not been run on AWS EC2.
+
 Notes:
 
 - **Approval flow.** Approval by a second user is shown by the **local** demonstrations only (screenshots 2, 3, 5, 6 and 7, 2 December: `demo-operator` requested, `demo-approver` approved) and by TC3 (12 December, the same two users). The EC2 response of 9 December was an audited admin override by one user (screenshots 7 and 10). No "pending approval" screenshot exists: it would need a new run and response. The approver's refused self-approval attempt is recorded in the demonstration 1 and 2 evidence files (`self_approval_attempt`).
