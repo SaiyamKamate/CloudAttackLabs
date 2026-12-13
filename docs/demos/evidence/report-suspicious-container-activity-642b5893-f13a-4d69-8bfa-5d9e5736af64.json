@@ -1,0 +1,136 @@
+{
+  "report_version": "1.0",
+  "generated_at": "2026-12-12T16:30:21.849829Z",
+  "lab": {
+    "id": "4d67393f-c674-443f-b1ba-dee973e1c32f",
+    "name": "evaluation",
+    "target": "shopcloud",
+    "environment": "docker",
+    "status": "running"
+  },
+  "scenario": {
+    "id": "suspicious_container_activity",
+    "version": "1.0.0",
+    "definition_available": true,
+    "name": "Suspicious Container Activity",
+    "category": "container_runtime",
+    "description": "Runs one harmless, predefined command (a shell that prints `id` and exits) inside the lab's dedicated test container, the way an intruder would start a shell in a running container. Checks that the Docker exec event, and Falco's alert when Falco is on, are collected and detected.",
+    "target": "test_container",
+    "type": "container"
+  },
+  "run": {
+    "id": "642b5893-f13a-4d69-8bfa-5d9e5736af64",
+    "status": "completed",
+    "parameters": {},
+    "started_at": "2026-12-12T15:14:17.284059Z",
+    "finished_at": "2026-12-12T15:14:20.182364Z",
+    "duration_seconds": 2.898,
+    "error": null
+  },
+  "script_summary": {
+    "scenario": "suspicious_container_activity",
+    "target": "test_container",
+    "container": "test_container",
+    "command": "sh -c id; : cloudattacklab-scenario-marker",
+    "exit_code": 0,
+    "output": "uid=0(root) gid=0(root) groups=0(root),0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)"
+  },
+  "telemetry": {
+    "expected": [
+      {
+        "source": "docker",
+        "event_type": "suspicious_process",
+        "expected_min_count": 1,
+        "collected_count": 1,
+        "met": true
+      }
+    ],
+    "all_expected_met": true,
+    "collected_total": 1,
+    "collected_by_type": [
+      {
+        "source": "docker",
+        "event_type": "suspicious_process",
+        "count": 1
+      }
+    ]
+  },
+  "detection": {
+    "rule": "suspicious_container_process",
+    "threshold": 1,
+    "window_seconds": 60,
+    "rules": [
+      {
+        "rule": "suspicious_container_process",
+        "threshold": 1,
+        "window_seconds": 60,
+        "taken_from": "scenario suspicious_container_activity"
+      }
+    ]
+  },
+  "alerts": [
+    {
+      "id": "a9bd038d-f6fd-44b2-be36-4c57344542ca",
+      "rule_id": "suspicious_container_process",
+      "severity": "high",
+      "title": "Suspicious process in the test container (resource=test_container)",
+      "description": "1 suspicious_process events from resource=test_container within 0s (threshold 1 in 60s).",
+      "incident_id": "f44711aa-bb23-4fbf-8e03-11361e28f29e",
+      "event_count": 1,
+      "first_event_at": "2026-12-12T15:14:17.660173Z",
+      "last_event_at": "2026-12-12T15:14:17.660173Z",
+      "created_at": "2026-12-12T15:14:20.136179Z",
+      "threshold_crossed_at": "2026-12-12T15:14:17.660173Z",
+      "threshold_event_id": "2c1ee259-62e0-455e-832f-e5b233d35694",
+      "threshold_event_reference": "docker:test_container:exec_start-1797088457660173663",
+      "detection_latency_seconds": 2.476
+    }
+  ],
+  "incidents": [
+    {
+      "id": "f44711aa-bb23-4fbf-8e03-11361e28f29e",
+      "title": "Suspicious Container Activity (suspicious_container_activity)",
+      "status": "open",
+      "correlation_key": "run:642b5893-f13a-4d69-8bfa-5d9e5736af64|resource:test_container",
+      "risk_score": 60,
+      "risk_explanation": "Risk score: 60 out of 100.\nLevel: high.\n+60: the highest alert severity is high.\n+0: 0 event(s) over the detection threshold of 1 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of the bundled lab is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\n+0: a response action (stop_container) was verified as working, but it was reverted by rollback by demo-approver, so it no longer lowers the score (it gave -20 while it was applied).\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk.",
+      "alert_ids": [
+        "a9bd038d-f6fd-44b2-be36-4c57344542ca"
+      ]
+    }
+  ],
+  "responses": [
+    {
+      "id": "7afeac22-7189-4a9f-b0a6-5201e3ac2de2",
+      "incident_id": "f44711aa-bb23-4fbf-8e03-11361e28f29e",
+      "action": "stop_container",
+      "parameters": {
+        "target": "test_container",
+        "container_id": "0443a3ae39c4"
+      },
+      "status": "rolled_back",
+      "requested_at": "2026-12-12T16:07:03.055876Z",
+      "decided_at": "2026-12-12T16:18:01.357616Z",
+      "decided_by": "demo-approver",
+      "executed_at": "2026-12-12T16:18:01.632795Z",
+      "verified_at": "2026-12-12T16:18:01.667890Z",
+      "verification_result": {
+        "check": "container_not_running",
+        "passed": true,
+        "sent": {
+          "request": "docker inspect",
+          "container": "cloudattacklab-lab-test_container-1",
+          "container_id": "0443a3ae39c4"
+        },
+        "received": {
+          "running": false
+        }
+      }
+    }
+  ],
+  "post_run_verification": null,
+  "cleanup": {
+    "status": "not_run",
+    "runs": []
+  }
+}
