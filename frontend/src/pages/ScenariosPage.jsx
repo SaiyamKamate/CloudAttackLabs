@@ -24,6 +24,8 @@ export default function ScenariosPage({ selectedId }) {
   const scenarios = useApi(() => api.listScenarios(), [])
   const definition = useApi(() => (selectedId ? api.getScenario(selectedId) : Promise.resolve(null)), [selectedId])
 
+  // Observation scenarios attack nothing: they are started from Experiment Runs.
+  const attacks = scenarios.data?.filter((s) => s.type !== 'observation')
   const selected = scenarios.data?.find((s) => s.id === selectedId) || null
   const ready = useMemo(
     () => computeReadiness({ definition: definition.data, labDetail, activeLab, runActive }),
@@ -115,13 +117,13 @@ export default function ScenariosPage({ selectedId }) {
               </Callout>
             )
           )}
-          <Panel title="Scenario catalogue" icon={Crosshair} meta={scenarios.data ? `${scenarios.data.length}` : undefined}>
+          <Panel title="Scenario catalogue" icon={Crosshair} meta={attacks ? `${attacks.length}` : undefined}>
             {scenarios.loading && <LoadingState compact />}
             {scenarios.error && !scenarios.data && <ErrorState compact message={scenarios.error} onRetry={scenarios.reload} />}
-            {scenarios.data?.length === 0 && <EmptyState compact title="No scenarios" message="The backend found no valid scenario files." />}
-            {scenarios.data?.length > 0 && (
+            {attacks?.length === 0 && <EmptyState compact title="No scenarios" message="The backend found no valid scenario files." />}
+            {attacks?.length > 0 && (
               <div className="grid grid-2">
-                {scenarios.data.map((s) => (
+                {attacks.map((s) => (
                   <ScenarioCard
                     key={s.id}
                     scenario={s}
@@ -146,7 +148,7 @@ export default function ScenariosPage({ selectedId }) {
       </div>
 
       {selectedId && (
-        <Drawer kicker="Attack scenario" title={selected?.name ?? selectedId} onClose={close} wide>
+        <Drawer kicker={selected?.type === 'observation' ? 'Observation run' : 'Attack scenario'} title={selected?.name ?? selectedId} onClose={close} wide>
           {!selected && scenarios.loading && <LoadingState />}
           {!selected && !scenarios.loading && <ErrorState title="Scenario not found" message={`No scenario with id ${selectedId}.`} />}
           {selected && (

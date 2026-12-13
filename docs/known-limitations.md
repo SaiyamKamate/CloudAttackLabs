@@ -36,7 +36,7 @@ The other side of the same design: outside a run, nothing is collected, stored o
 
 Each registered target now has a `telemetry_sources` record (kind, last verified, last error), with an `enabled` flag and a `cursor` kept for continuous collection. Nothing reads them yet: continuous collection comes with continuous detection in Phase 4, because collecting outside a run would otherwise take events away from the run that caused them.
 
-To see what the rules make of normal traffic, run the `benign_baseline` scenario while the traffic is sent: it is an observation run, which sends nothing, collects for 600 s like any run and then checks every rule. In the evaluation, 10 minutes of benign traffic with near-misses (9 failed logins in 60 s, 4 denials) stored 329 events and raised 1 alert, a false positive from `suspicious_container_process` for an ordinary `date` in the test container (see [thresholds](#thresholds-and-benign-traffic-are-the-projects-own) and the [evaluation](evaluation-results.md#false-positives)).
+To see what the rules make of normal traffic, run the `benign_baseline` scenario (**Run benign baseline** on the Experiment Runs page) while the traffic is sent: it is an observation run, which sends nothing, collects for 600 s like any run and then checks every rule. In the evaluation, 10 minutes of benign traffic with near-misses (9 failed logins in 60 s, 4 denials) stored 329 events and raised 1 alert, a false positive from `suspicious_container_process` for an ordinary `date` in the test container (see [thresholds](#thresholds-and-benign-traffic-are-the-projects-own) and the [evaluation](evaluation-results.md#false-positives)).
 
 ## Every source IP is the Docker gateway address
 

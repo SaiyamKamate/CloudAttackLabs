@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { FlaskConical, RefreshCw, Search } from 'lucide-react'
+import { Eye, FlaskConical, RefreshCw, Search } from 'lucide-react'
 import { api } from '../api.js'
 import { usePlatform, useUI } from '../lib/context.js'
 import { useApi, useInterval } from '../lib/hooks.js'
@@ -7,6 +7,7 @@ import { useAction } from '../lib/useAction.js'
 import { TERMINAL_RUN, cleanupOutcome, detectionOutcome, loadRuns } from '../lib/data.js'
 import { runStatusTone } from '../lib/describe.js'
 import { fmt, fmtDuration, secondsBetween, shortId } from '../lib/format.js'
+import { readiness } from '../lib/scenario.js'
 import { navigate } from '../lib/router.js'
 import { PageHeader, Panel } from '../components/ui/Layout.jsx'
 import { StatusBadge } from '../components/ui/Badges.jsx'
@@ -44,7 +45,12 @@ function RunList() {
       <PageHeader
         title="Experiment Runs"
         subtitle="History of scenario executions with their detection and cleanup outcomes. Open a run for its full report."
-        actions={<button className="btn" onClick={runs.reload} disabled={runs.refreshing}><RefreshCw size={14} className={runs.refreshing ? 'spin' : ''} /> Refresh</button>}
+        actions={
+          <>
+            {scenarios.filter((s) => s.type === 'observation').map((s) => <ObservationButton key={s.id} scenario={s} />)}
+            <button className="btn" onClick={runs.reload} disabled={runs.refreshing}><RefreshCw size={14} className={runs.refreshing ? 'spin' : ''} /> Refresh</button>
+          </>
+        }
       />
       <Panel flush>
         <div className="filters">
@@ -89,6 +95,47 @@ function RunList() {
         )}
       </Panel>
     </>
+  )
+}
+
+// Starts an observation run (the benign baseline). It attacks nothing, so it is
+// offered here and not in the attack catalogue. Registered targets run only
+// application scenarios, so it needs a lab that CloudAttackLab runs itself.
+function ObservationButton({ scenario }) {
+  const { activeLab, labDetail, runActive, setRun, refreshLabDetail } = usePlatform()
+  const { confirm } = useUI()
+  const [busy, act] = useAction()
+  const external = activeLab?.environment === 'external'
+  const ready = readiness({ definition: null, labDetail, activeLab, runActive })
+  const blocked = external ? 'Not available for a registered target: select a Docker lab' : ready.canRun ? null : ready.reason
+  const label = `Run ${scenario.id.replaceAll('_', ' ')}`
+
+  async function start() {
+    const ok = await confirm({
+      title: `${label}?`,
+      message: (
+        <>
+          This runs no attack. It only watches lab <b>{activeLab.name}</b> for its full duration, then checks what it
+          collected against the detection rules. Any alert is a false positive. No other run can start in this lab until it ends.
+        </>
+      ),
+      confirmLabel: 'Start observation',
+    })
+    if (!ok) return
+    const outcome = await act('Run', () => api.startRun(activeLab.id, scenario.id), {
+      success: (started) => ['Observation started', `${started.scenario_id} · ${started.id}`],
+    })
+    if (outcome.ok) {
+      setRun(outcome.result)
+      refreshLabDetail()
+      navigate('runs', outcome.result.id)
+    }
+  }
+
+  return (
+    <button className="btn" onClick={start} disabled={Boolean(blocked || busy)} title={blocked ?? scenario.description}>
+      <Eye size={14} /> {busy ? 'Starting…' : label}
+    </button>
   )
 }
 

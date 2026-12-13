@@ -38,7 +38,7 @@ The sidebar on the left lists the pages, in four groups:
 | | **Labs & Environments** | The lab's status, health and containers. Create a lab; **Start**, **Stop**, **Reset**; **Open ShopCloud** |
 | | **Target Management** | Register an independently running ShopCloud by URL, verify it, and authorize experiments against it ([section 13](#13-connect-an-independent-shopcloud-target-management)) |
 | Simulation | **Attack Scenarios** | The scenario catalogue. Open a scenario to see its definition and checks, run it and follow the run |
-| | **Experiment Runs** | Every run with its status, detection outcome and cleanup. Open a run for its report and **Cleanup** |
+| | **Experiment Runs** | Every run with its status, detection outcome and cleanup. Open a run for its report and **Cleanup**. **Run benign baseline** starts an observation run |
 | Detection | **Events & Telemetry** | Every normalized event, with filters. Click a row for the raw record |
 | | **Detection & Alerts** | Every alert, newest first. Click one for its supporting events and response |
 | | **Incidents** | Every incident, newest first. Open one for the investigation workspace |
@@ -71,7 +71,7 @@ If the lab is not running, click **Start**. The backend starts ShopCloud and the
 
 ## 2. Run `authentication_abuse` (failed logins)
 
-Open **Attack Scenarios**. The catalogue lists the scenarios found in `scenarios/`: the attack scenarios used below, and *Benign Baseline (observe only)*, which runs no attack and only watches the lab for ten minutes (it is for measuring false positives; see the [evaluation](evaluation-results.md#false-positives)).
+Open **Attack Scenarios**. The catalogue lists the attack scenarios found in `scenarios/`, used below. The benign baseline is not an attack, so it is not listed there: **Run benign baseline** on **Experiment Runs** starts it. It only watches the lab for ten minutes (it is for measuring false positives; see the [evaluation](evaluation-results.md#false-positives)), and it needs a Docker lab, not a registered target.
 
 ![The Attack Scenarios page](images/guide-scenarios.jpg)
 
