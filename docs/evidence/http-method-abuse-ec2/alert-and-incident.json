@@ -1,0 +1,40 @@
+{
+  "alert": {
+    "id": "7bbe9eca-7aa1-476b-8c79-f031df965e72",
+    "rule_id": "http_method_abuse",
+    "severity": "medium",
+    "title": "Repeated PUT, PATCH or DELETE requests the endpoint does not allow (source_ip=docker-gateway, raw.path=/api/products)",
+    "description": "9 method_not_allowed events from source_ip=docker-gateway, raw.path=/api/products within 12s (threshold 5 in 60s).",
+    "lab_id": "8c974b5e-8356-4bb4-ba17-73ccf7aace1d",
+    "run_id": "303a2841-8df3-410d-982b-4d3a5b9e21c1",
+    "incident_id": "51037cec-f91d-4b27-bb59-8d9746d4eead",
+    "event_count": 9,
+    "first_event_at": "2026-12-13T13:03:31.333000+00:00",
+    "last_event_at": "2026-12-13T13:03:43.648000+00:00",
+    "created_at": "2026-12-13T13:03:47.585575+00:00",
+    "event_ids": [
+      "01f32001-3e65-47b7-aa90-f1be3e4bb6b6",
+      "08da8fb4-7363-4bf5-bf9d-7f1bad35da79",
+      "1b80714e-465f-4d10-97a1-573272f24775",
+      "6794e897-32de-44de-aca1-a15e126a9600",
+      "7628f42b-4fdb-4099-a5d6-62fa37324e67",
+      "8ca37ca1-0826-4cad-9818-a0994cd501a3",
+      "a1dd28ef-aaa6-417f-8bc6-a8a785d7e9d6",
+      "c5eace1b-2e11-4d5a-a458-2a977f7ed4c3",
+      "fc3abb11-717b-49f0-814c-8577c5c3acd5"
+    ]
+  },
+  "incident": {
+    "id": "51037cec-f91d-4b27-bb59-8d9746d4eead",
+    "lab_id": "8c974b5e-8356-4bb4-ba17-73ccf7aace1d",
+    "run_id": "303a2841-8df3-410d-982b-4d3a5b9e21c1",
+    "title": "HTTP Method Abuse (http_method_abuse): source docker-gateway",
+    "status": "open",
+    "risk_score": 48,
+    "risk_explanation": "Risk score: 48 out of 100.\nLevel: medium.\n+40: the highest alert severity is medium.\n+8: 4 event(s) over the detection threshold of 5 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of target 'shopcloud-ec2' is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk.",
+    "risk_level": "medium",
+    "correlation_key": "run:303a2841-8df3-410d-982b-4d3a5b9e21c1|resource:shopcloud|ip:docker-gateway",
+    "created_at": "2026-12-13T13:03:47.593348+00:00",
+    "responses": 0
+  }
+}

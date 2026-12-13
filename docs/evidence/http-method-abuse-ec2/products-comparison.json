@@ -1,0 +1,64 @@
+{
+  "endpoint": "/api/products",
+  "sha256_of": "json.dumps(products, sort_keys=True), UTF-8",
+  "snapshots": {
+    "before_run": {
+      "status": 200,
+      "count": 5,
+      "sha256": "b9368ca213873da333aedb0b9aeb643ba38216f841f79c24518b9f085ed1d11a"
+    },
+    "after_run": {
+      "status": 200,
+      "count": 5,
+      "sha256": "b9368ca213873da333aedb0b9aeb643ba38216f841f79c24518b9f085ed1d11a"
+    },
+    "after_cleanup": {
+      "status": 200,
+      "count": 5,
+      "sha256": "b9368ca213873da333aedb0b9aeb643ba38216f841f79c24518b9f085ed1d11a"
+    }
+  },
+  "identical": true,
+  "products": [
+    {
+      "id": 1,
+      "sku": "KB-100",
+      "name": "Mechanical Keyboard",
+      "description": "Tenkeyless keyboard with brown switches.",
+      "price": 49.0,
+      "in_stock": true
+    },
+    {
+      "id": 2,
+      "sku": "MS-200",
+      "name": "Wireless Mouse",
+      "description": "Six-button mouse with a USB receiver.",
+      "price": 19.0,
+      "in_stock": true
+    },
+    {
+      "id": 3,
+      "sku": "MN-270",
+      "name": "27-inch Monitor",
+      "description": "1440p IPS panel, height-adjustable stand.",
+      "price": 279.0,
+      "in_stock": true
+    },
+    {
+      "id": 4,
+      "sku": "HS-300",
+      "name": "Headset",
+      "description": "Closed-back headset with a boom microphone.",
+      "price": 59.0,
+      "in_stock": true
+    },
+    {
+      "id": 5,
+      "sku": "CB-010",
+      "name": "USB-C Cable",
+      "description": "1 m braided USB-C to USB-C cable.",
+      "price": 9.0,
+      "in_stock": true
+    }
+  ]
+}

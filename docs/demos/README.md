@@ -7,6 +7,7 @@
 | 3 | AWS EC2 ShopCloud as a registered target: `authentication_abuse` with the `temporary_rate_limit` response (verified, then rolled back), and `unauthorized_resource_access` (detected; no response applied) | [ec2-shopcloud.md](ec2-shopcloud.md), deployment in [../aws-ec2-shopcloud.md](../aws-ec2-shopcloud.md) | **Completed** on 9 December 2026 (M3). Scenario cleanup was not run for either run | [report-authentication_abuse-4809316c-8e57-4e68-8356-0a9178f5a800.json](../../evidence/m3/report-authentication_abuse-4809316c-8e57-4e68-8356-0a9178f5a800.json), [report-unauthorized_resource_access-e0a26f13-1f0a-4cde-8bcc-5c4d229036bc.json](../../evidence/m3/report-unauthorized_resource_access-e0a26f13-1f0a-4cde-8bcc-5c4d229036bc.json) |
 | 4 | AWS IAM policy change via CloudTrail | [../aws-iam-lab.md](../aws-iam-lab.md), live steps in [../aws-live-test-checklist.md](../aws-live-test-checklist.md) | **Implemented locally, not run in AWS.** Code, IAM templates and safety controls are covered by automated tests with simulated AWS; no AWS resources exist and no live run has been made | — (no live evidence yet) |
 | TC3 | Local test container: suspicious container activity (`suspicious_container_activity`), with the `stop_container` response (verified, then rolled back) | [local-suspicious-container-activity.md](local-suspicious-container-activity.md) | **Demonstrated with logged-in users** on 12 December 2026: `demo-operator` requested, `demo-approver` approved. Detected from Docker telemetry; Falco was disabled. Scenario cleanup was not run | [report-suspicious-container-activity-642b5893-f13a-4d69-8bfa-5d9e5736af64.json](evidence/report-suspicious-container-activity-642b5893-f13a-4d69-8bfa-5d9e5736af64.json), [screenshot](../images/demos/tc3-suspicious-container-activity.jpeg) |
+| HTTP | HTTP method abuse (`http_method_abuse`): PUT, PATCH and DELETE on a read-only endpoint. No response action | [../user-guide.md](../user-guide.md#run-http_method_abuse-methods-an-endpoint-does-not-allow) | **Run on the local lab, and once against ShopCloud on AWS EC2**, both on 13 December 2026. In each: 9 of 9 requests refused with 405, 1 medium alert, risk 48. Cleanup was run for both | Local: [screenshots](#http-method-abuse-local-run-of-13-december-2026). EC2: [evidence folder](../evidence/http-method-abuse-ec2/README.md) |
 
 Demonstrations 1 and 2 were driven by [`tools/run_local_demo.py`](../../tools/run_local_demo.py) through the platform's own API, as two different local test users (operator and approver). Demonstration 3 is recorded by the platform's own run reports, exported from the registered target's lab; [ec2-shopcloud.md section 6](ec2-shopcloud.md#6-what-these-reports-do-not-record) lists what those reports do not show. The tool's registered-target mode (`CAL_DEMO_LAB`, `SHOPCLOUD_URL`) can repeat it with pre-flight checks, a second verification and a check that nothing is left applied ([section 8](ec2-shopcloud.md#8-repeating-the-demonstration)).
 
@@ -73,7 +74,23 @@ This one was supplied by the operator on 12 December 2026, after running the sce
 
 Run `838307df`, started from the dashboard by `admin` against the bundled local lab. The pages were captured after the run and its cleanup, without running the scenario again, at a 1024-pixel-wide viewport, and saved as 800 × 820 JPEG. Each image was checked by eye for the items above; none appears.
 
-This scenario has **no response action**: ShopCloud's own 405 prevents the change, and CloudAttackLab detects the attempts and checks that the methods are still refused. The timeline's "No such endpoint" is ShopCloud's wording for a 405 as well as a 404; `/api/products` exists. The scenario has not been run on AWS EC2.
+This scenario has **no response action**: ShopCloud's own 405 prevents the change, and CloudAttackLab detects the attempts and checks that the methods are still refused. The timeline's "No such endpoint" is ShopCloud's wording for a 405 as well as a 404; `/api/products` exists.
+
+These six screenshots show the **local** run only.
+
+### HTTP Method Abuse: AWS EC2 run of 13 December 2026
+
+Run `303a2841`, started once from the dashboard against the registered target `shopcloud-ec2` (ShopCloud 1.2.0). It is a separate run from the local one above. The [evidence folder](../evidence/http-method-abuse-ec2/README.md) has the run report, the events matched to ShopCloud's own log on EC2, the alert and incident, the product comparison, the cleanup record and one screenshot.
+
+| | Local run `838307df` | EC2 run `303a2841` |
+|---|---|---|
+| Target | Bundled Docker lab `evaluation` | `shopcloud-ec2 (external)`, through the tunnel |
+| Telemetry | The container's log, read through Docker | ShopCloud's signed event feed |
+| Requests refused with 405 | 9 of 9 | 9 of 9 |
+| Alert and risk | 1 medium alert, risk 48 | 1 medium alert, risk 48 |
+| Duration | 8.5 s | 20.5 s |
+
+This is one successful run on EC2. It is not part of the November 2026 [evaluation](../evaluation-results.md).
 
 Notes:
 

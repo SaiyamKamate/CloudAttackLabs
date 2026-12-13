@@ -422,7 +422,7 @@ Version 1.0 was evaluated on 17 November 2026 on one laptop:
 - All 30 approved responses were executed, verified and reverted by cleanup.
 - Ten minutes of benign traffic raised one false positive.
 
-`http_method_abuse` was added later (December 2026) and is not part of these numbers.
+`http_method_abuse` was added later (December 2026) and is not part of these numbers. It has one separate, successful demonstration against ShopCloud on AWS EC2 ([evidence](docs/evidence/http-method-abuse-ec2/README.md)).
 
 These results come from one machine and from scenarios that were designed together with their detection rules. The [evaluation results](docs/evaluation-results.md) explain the threats to validity, why these numbers prove less than they seem, and how to repeat the measurements.
 
@@ -442,7 +442,7 @@ These results come from one machine and from scenarios that were designed togeth
 | [ShopCloud](shopcloud/README.md) | Running ShopCloud on its own (port 8090) and connecting it through Target Management |
 | [Presentation integration plan](docs/architecture/PRESENTATION_INTEGRATION_PLAN.md) | The design for connecting an independent ShopCloud: registration, authorization, signed telemetry, security controls |
 | [Evaluation results](docs/evaluation-results.md) | Measurements of 17 November 2026, with threats to validity and how to repeat them |
-| [Mini-project demonstrations](docs/demos/README.md) | Runbooks and recorded evidence: the local demonstrations (authentication abuse, unauthorized access with account suspension); TC3, suspicious container activity with `stop_container` approved by a second user and rolled back (demonstrated locally); demonstration 3, the same scenarios against ShopCloud on AWS EC2 (completed); demonstration 4, AWS IAM via CloudTrail (implemented locally, not run in AWS) |
+| [Mini-project demonstrations](docs/demos/README.md) | Runbooks and recorded evidence: the local demonstrations (authentication abuse, unauthorized access with account suspension); TC3, suspicious container activity with `stop_container` approved by a second user and rolled back (demonstrated locally); demonstration 3, the same scenarios against ShopCloud on AWS EC2 (completed); HTTP method abuse, run locally and once against ShopCloud on AWS EC2; demonstration 4, AWS IAM via CloudTrail (implemented locally, not run in AWS) |
 | [AWS IAM lab](docs/aws-iam-lab.md) | Demonstration 4 design (local implementation; off by default, nothing created in AWS): IAM templates, the opt-in `docker-compose.aws.yml`, read-only credentials, policy-simulator checks, and the [controlled live-test checklist](docs/aws-live-test-checklist.md) |
 | [ShopCloud on AWS EC2](docs/aws-ec2-shopcloud.md) | Deploying ShopCloud to a sandbox EC2 instance with no inbound ports, reached through an SSH-over-SSM tunnel on `127.0.0.2:8090`; IAM, hardening, costs and teardown |
 | [Audit, November 2026](docs/audit-2026-11.md) | The independent audit of 16 November 2026 (a record of that day) |
@@ -533,7 +533,7 @@ Limitations of version 1.0 include:
 
 **Planned for version 2 (not implemented):** AI-assisted incident analysis, and an attack-chain visualization (version 1.0 has a chronological timeline per incident, not a graph of the attack's steps). Neither exists in the code today.
 
-**AWS (partial):** a ShopCloud on AWS EC2 can be registered as an external target and was demonstrated on 9 December 2026 ([demonstration 3](docs/demos/ec2-shopcloud.md)). The AWS IAM lab with CloudTrail detection (demonstration 4) is implemented locally and tested with simulated AWS only; it has not been run in AWS ([aws-iam-lab.md](docs/aws-iam-lab.md)).
+**AWS (partial):** a ShopCloud on AWS EC2 can be registered as an external target and was demonstrated on 9 December 2026 ([demonstration 3](docs/demos/ec2-shopcloud.md)). `http_method_abuse` was run once against it on 13 December 2026 ([evidence](docs/evidence/http-method-abuse-ec2/README.md)). The AWS IAM lab with CloudTrail detection (demonstration 4) is implemented locally and tested with simulated AWS only; it has not been run in AWS ([aws-iam-lab.md](docs/aws-iam-lab.md)).
 
 **Deferred or out of scope:** Kubernetes, Azure and GCP adapters, a general AWS adapter beyond the two above (planned: see the [roadmap](docs/architecture/PHASE0_AUDIT_AND_ROADMAP.md)), machine learning, Prometheus, the `isolate_container` response, and PDF export of reports.
 

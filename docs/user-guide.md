@@ -297,7 +297,7 @@ Click **Authorize** and choose:
 
 | Field | Choices |
 |---|---|
-| Scenarios | Only the application scenarios whose capability is `supported` on this target (with ShopCloud 1.2.0: `authentication_abuse`, `unauthorized_resource_access`, `http_method_abuse`). `http_method_abuse` has been tested on a registered target only in-process; it has not been demonstrated on AWS EC2 |
+| Scenarios | Only the application scenarios whose capability is `supported` on this target (with ShopCloud 1.2.0: `authentication_abuse`, `unauthorized_resource_access`, `http_method_abuse`). The automated tests run `http_method_abuse` against an in-process ShopCloud; it was also run once, successfully, against a ShopCloud 1.2.0 on AWS EC2 on 13 December 2026 ([evidence](evidence/http-method-abuse-ec2/README.md)) |
 | Valid for | 15, 30 or 60 minutes (60 is the maximum) |
 | Maximum runs | 1, 2, 3 or 5 |
 
