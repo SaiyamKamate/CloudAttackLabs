@@ -1,0 +1,158 @@
+{
+  "report_version": "1.0",
+  "generated_at": "2026-12-13T13:05:00.320927+00:00",
+  "lab": {
+    "id": "8c974b5e-8356-4bb4-ba17-73ccf7aace1d",
+    "name": "shopcloud-ec2 (external)",
+    "target": "shopcloud-ec2",
+    "environment": "external",
+    "status": "running"
+  },
+  "scenario": {
+    "id": "http_method_abuse",
+    "version": "1.0.0",
+    "definition_available": true,
+    "name": "HTTP Method Abuse",
+    "category": "application",
+    "description": "Sends a bounded number of PUT, PATCH and DELETE requests to ShopCloud's read-only product list. Checks that every request is refused with 405, that the products do not change, and that the repeated refusals are detected.",
+    "target": "shopcloud",
+    "type": "application"
+  },
+  "run": {
+    "id": "303a2841-8df3-410d-982b-4d3a5b9e21c1",
+    "status": "cleaned_up",
+    "parameters": {
+      "attempts": 9,
+      "interval_seconds": 1,
+      "verification_check": "methods_remain_refused"
+    },
+    "started_at": "2026-12-13T13:03:29.788997+00:00",
+    "finished_at": "2026-12-13T13:03:50.315171+00:00",
+    "duration_seconds": 20.526,
+    "error": null
+  },
+  "script_summary": {
+    "scenario": "http_method_abuse",
+    "target": "http://127.0.0.1:8090",
+    "endpoint": "/api/products",
+    "methods": [
+      "PUT",
+      "PATCH",
+      "DELETE"
+    ],
+    "attempts_sent": 9,
+    "refused_405": 9,
+    "other": 0,
+    "accepted_2xx": 0,
+    "errors": 0,
+    "products_unchanged": true,
+    "method_control_failed": false
+  },
+  "telemetry": {
+    "expected": [
+      {
+        "source": "application",
+        "event_type": "method_not_allowed",
+        "expected_min_count": 5,
+        "collected_count": 9,
+        "met": true
+      }
+    ],
+    "all_expected_met": true,
+    "collected_total": 11,
+    "collected_by_type": [
+      {
+        "source": "application",
+        "event_type": "method_not_allowed",
+        "count": 9
+      },
+      {
+        "source": "application",
+        "event_type": "other",
+        "count": 2
+      }
+    ]
+  },
+  "detection": {
+    "rule": "http_method_abuse",
+    "threshold": 5,
+    "window_seconds": 60,
+    "rules": [
+      {
+        "rule": "http_method_abuse",
+        "threshold": 5,
+        "window_seconds": 60,
+        "taken_from": "scenario http_method_abuse"
+      }
+    ]
+  },
+  "alerts": [
+    {
+      "id": "7bbe9eca-7aa1-476b-8c79-f031df965e72",
+      "rule_id": "http_method_abuse",
+      "severity": "medium",
+      "title": "Repeated PUT, PATCH or DELETE requests the endpoint does not allow (source_ip=docker-gateway, raw.path=/api/products)",
+      "description": "9 method_not_allowed events from source_ip=docker-gateway, raw.path=/api/products within 12s (threshold 5 in 60s).",
+      "incident_id": "51037cec-f91d-4b27-bb59-8d9746d4eead",
+      "event_count": 9,
+      "first_event_at": "2026-12-13T13:03:31.333000+00:00",
+      "last_event_at": "2026-12-13T13:03:43.648000+00:00",
+      "created_at": "2026-12-13T13:03:47.585575+00:00",
+      "threshold_crossed_at": "2026-12-13T13:03:37.476000+00:00",
+      "threshold_event_id": "01f32001-3e65-47b7-aa90-f1be3e4bb6b6",
+      "threshold_event_reference": "integration:shopcloud:1bf454af-8e98-4c44-8df2-faa9c360d181",
+      "detection_latency_seconds": 10.11
+    }
+  ],
+  "incidents": [
+    {
+      "id": "51037cec-f91d-4b27-bb59-8d9746d4eead",
+      "title": "HTTP Method Abuse (http_method_abuse): source docker-gateway",
+      "status": "open",
+      "correlation_key": "run:303a2841-8df3-410d-982b-4d3a5b9e21c1|resource:shopcloud|ip:docker-gateway",
+      "risk_score": 48,
+      "risk_explanation": "Risk score: 48 out of 100.\nLevel: medium.\n+40: the highest alert severity is medium.\n+8: 4 event(s) over the detection threshold of 5 (2 points each, at most 20).\n+0: 0 additional correlated alert(s) (5 points each, at most 15).\n+0: the asset criticality of target 'shopcloud-ec2' is medium.\n+0: no event arrived after the incident was opened within the last 15 minutes.\nRisk model version 2.0.\nThis score is a simple rule of thumb for comparing incidents inside this lab. It does not predict financial loss and is not a universal measure of risk.",
+      "alert_ids": [
+        "7bbe9eca-7aa1-476b-8c79-f031df965e72"
+      ]
+    }
+  ],
+  "responses": [],
+  "post_run_verification": {
+    "check": "methods_remain_refused",
+    "passed": true,
+    "still_refused": true,
+    "products_unchanged": true,
+    "sent": {
+      "endpoint": "/api/products",
+      "methods": [
+        "PUT",
+        "PATCH",
+        "DELETE"
+      ]
+    },
+    "received": {
+      "statuses": {
+        "PUT": 405,
+        "PATCH": 405,
+        "DELETE": 405
+      }
+    },
+    "error": null
+  },
+  "cleanup": {
+    "status": "done",
+    "runs": [
+      {
+        "time": "2026-12-13T13:04:52.513059+00:00",
+        "trigger": "manual",
+        "steps_done": [
+          "reset_target_state"
+        ],
+        "steps_failed": {},
+        "responses_reverted": [],
+        "outcome": "success"
+      }
+    ]
+  }
+}

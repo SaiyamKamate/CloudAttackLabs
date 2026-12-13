@@ -20,6 +20,7 @@ EVENT_TYPE_MAP: dict[str, EventType] = {
     "login_rate_limited": EventType.rate_limit_triggered,
     "access_granted": EventType.resource_access,
     "access_denied": EventType.authorization_denied,
+    "method_not_allowed": EventType.method_not_allowed,
     "rate_limit_changed": EventType.config_changed,
     "account_disabled": EventType.config_changed,
     "account_enabled": EventType.config_changed,
@@ -33,10 +34,14 @@ OUTCOME_MAP: dict[str, Outcome] = {
     "login_rate_limited": Outcome.denied,
     "access_granted": Outcome.success,
     "access_denied": Outcome.denied,
+    "method_not_allowed": Outcome.denied,
 }
 
 # Severity: info for successes and config changes; low for a single failure or denial.
-_LOW = {EventType.authentication_failure, EventType.authorization_denied, EventType.rate_limit_triggered}
+_LOW = {
+    EventType.authentication_failure, EventType.authorization_denied, EventType.rate_limit_triggered,
+    EventType.method_not_allowed,
+}
 
 
 @dataclass(frozen=True)

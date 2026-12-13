@@ -412,7 +412,7 @@ def test_observation_still_checks_only_the_docker_rules():
 
     on = ScenarioEngine(SHIPPED, TARGETS, {"test_container"}, {"aws_iam"})
     checks = observation_checks(load_rules(ROOT / "rules"), on.list())
-    assert {ch.rule for ch in checks} == {"repeated_failed_logins", "repeated_access_denied",
+    assert {ch.rule for ch in checks} == {"http_method_abuse", "repeated_failed_logins", "repeated_access_denied",
                                           "suspicious_container_process"}
 
 

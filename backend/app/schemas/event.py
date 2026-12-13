@@ -15,10 +15,11 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-SCHEMA_VERSION = "1.2"
+SCHEMA_VERSION = "1.3"
 # 1.1 (Phase 1) adds the optional, provider-neutral fields below `correlation_key`.
 # 1.2 (D4) adds the source `cloud` and the event type `iam_policy_changed`; no field changes.
-# A 1.0 or 1.1 event is still a valid 1.2 event.
+# 1.3 adds the event type `method_not_allowed`; no field changes.
+# An event of any earlier version is still a valid 1.3 event.
 
 
 class EventSource(str, Enum):
@@ -45,6 +46,8 @@ class EventType(str, Enum):
     # authorization (scenario 3)
     authorization_denied = "authorization_denied"
     resource_access = "resource_access"
+    # HTTP method refused by the endpoint (405)
+    method_not_allowed = "method_not_allowed"
     # container / runtime (scenario 2)
     container_started = "container_started"
     container_stopped = "container_stopped"

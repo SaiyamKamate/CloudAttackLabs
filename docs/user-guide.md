@@ -1,6 +1,6 @@
 # User guide: the dashboard
 
-This guide walks through one full session on the CloudAttackLab dashboard: start the lab, run each of the three attack scenarios, read an alert and its evidence, investigate an incident, request, approve and verify a response, view and download a report, clean up, close an incident and reset the lab. Section 13 connects a ShopCloud that runs on its own, outside CloudAttackLab, and runs an authorized experiment against it.
+This guide walks through one full session on the CloudAttackLab dashboard: start the lab, run the attack scenarios, read an alert and its evidence, investigate an incident, request, approve and verify a response, view and download a report, clean up, close an incident and reset the lab. Section 13 connects a ShopCloud that runs on its own, outside CloudAttackLab, and runs an authorized experiment against it.
 
 Before you start, install and start the platform with the [installation guide](install.md). The dashboard is at <http://127.0.0.1:5173>.
 
@@ -38,7 +38,7 @@ The sidebar on the left lists the pages, in four groups:
 | | **Labs & Environments** | The lab's status, health and containers. Create a lab; **Start**, **Stop**, **Reset**; **Open ShopCloud** |
 | | **Target Management** | Register an independently running ShopCloud by URL, verify it, and authorize experiments against it ([section 13](#13-connect-an-independent-shopcloud-target-management)) |
 | Simulation | **Attack Scenarios** | The scenario catalogue. Open a scenario to see its definition and checks, run it and follow the run |
-| | **Experiment Runs** | Every run with its status, detection outcome and cleanup. Open a run for its report and **Cleanup** |
+| | **Experiment Runs** | Every run with its status, detection outcome and cleanup. Open a run for its report and **Cleanup**. **Run benign baseline** starts an observation run |
 | Detection | **Events & Telemetry** | Every normalized event, with filters. Click a row for the raw record |
 | | **Detection & Alerts** | Every alert, newest first. Click one for its supporting events and response |
 | | **Incidents** | Every incident, newest first. Open one for the investigation workspace |
@@ -71,7 +71,7 @@ If the lab is not running, click **Start**. The backend starts ShopCloud and the
 
 ## 2. Run `authentication_abuse` (failed logins)
 
-Open **Attack Scenarios**. The catalogue lists the scenarios found in `scenarios/`: the three attack scenarios used below, and *Benign Baseline (observe only)*, which runs no attack and only watches the lab for ten minutes (it is for measuring false positives; see the [evaluation](evaluation-results.md#false-positives)).
+Open **Attack Scenarios**. The catalogue lists the attack scenarios found in `scenarios/`, used below. The benign baseline is not an attack, so it is not listed there: **Run benign baseline** on **Experiment Runs** starts it. It only watches the lab for ten minutes (it is for measuring false positives; see the [evaluation](evaluation-results.md#false-positives)), and it needs a Docker lab, not a registered target.
 
 ![The Attack Scenarios page](images/guide-scenarios.jpg)
 
@@ -224,6 +224,18 @@ This scenario runs one fixed, harmless command, `sh -c "id; : cloudattacklab-sce
 
 The incident's risk score is 60 with Docker evidence only (60 for a high-severity alert) and 62 with Falco on (Falco's extra event adds 2). While `stop_container` is applied it is 20 lower.
 
+### Run `http_method_abuse` (methods an endpoint does not allow)
+
+On **Attack Scenarios**, open **HTTP Method Abuse**, click **Run scenario** and confirm. The script reads ShopCloud's public product list, then sends 9 requests to the same endpoint, `/api/products`, with PUT, PATCH and DELETE in turn, one per second. They carry no body and no login. ShopCloud accepts only GET there, so all 9 must be refused with `405`, and the products must be the same afterwards.
+
+After the run the engine sends each method once more: "Verification passed: /api/products answered PUT 405, PATCH 405, DELETE 405 (405 expected), and the products did not change".
+
+The new alert is `http_method_abuse` with 9 events; opening an event shows its method, path and status. The incident's risk score is 48: 40 for a medium alert plus 2 × 4 events over the threshold of 5.
+
+**This scenario has no response action.** ShopCloud's own 405 is what prevents the change; CloudAttackLab detects the attempts and checks that the refusal still holds. If a method were accepted or the products changed, the run would end `failed` with `"method_control_failed": true`, and the check after the run would be skipped, so that nothing more is sent with those methods.
+
+Run **Cleanup** when you are done (`reset_target_state`).
+
 ## 11. Close incidents
 
 On an incident's page, **Close incident** (then **Close incident** in the dialog) marks it **Closed**. A closed incident takes no new response, and closing is refused while one of its responses is still waiting for approval. Closing is recorded in the audit log.
@@ -285,7 +297,7 @@ Click **Authorize** and choose:
 
 | Field | Choices |
 |---|---|
-| Scenarios | Only the application scenarios whose capability is `supported` on this target (with ShopCloud 1.2.0: `authentication_abuse`, `unauthorized_resource_access`) |
+| Scenarios | Only the application scenarios whose capability is `supported` on this target (with ShopCloud 1.2.0: `authentication_abuse`, `unauthorized_resource_access`, `http_method_abuse`). The automated tests run `http_method_abuse` against an in-process ShopCloud; it was also run once, successfully, against a ShopCloud 1.2.0 on AWS EC2 on 13 December 2026 ([evidence](evidence/http-method-abuse-ec2/README.md)) |
 | Valid for | 15, 30 or 60 minutes (60 is the maximum) |
 | Maximum runs | 1, 2, 3 or 5 |
 

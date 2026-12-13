@@ -6,8 +6,8 @@ The React (Vite) dashboard of CloudAttackLab: a dark security-operations interfa
 |---|---|---|
 | Overview (`#/overview`) | Environment health, counts, run activity, alert severities, recent items | labs, runs (via audit), alerts, incidents, audit |
 | Labs & Environments (`#/labs`) | Lab status, health, containers; Start / Stop / Reset (confirmed); create a lab | `/labs`, `/labs/{id}` |
-| Attack Scenarios (`#/scenarios/<id>`) | Catalogue, full definition, environment checks, Run (confirmed), live run, Cleanup | `/scenarios`, `/scenarios/{id}`, `/labs/{id}/runs`, `/runs/{id}` |
-| Experiment Runs (`#/runs/<id>`) | Run history with detection and cleanup outcomes; run detail with its report | audit `run.start`, `/runs/{id}`, `/runs/{id}/report` |
+| Attack Scenarios (`#/scenarios/<id>`) | Catalogue of the attack scenarios, full definition, environment checks, Run (confirmed), live run, Cleanup | `/scenarios`, `/scenarios/{id}`, `/labs/{id}/runs`, `/runs/{id}` |
+| Experiment Runs (`#/runs/<id>`) | Run history with detection and cleanup outcomes; start the benign baseline (confirmed); run detail with its report | audit `run.start`, `/scenarios`, `/labs/{id}/runs`, `/runs/{id}`, `/runs/{id}/report` |
 | Events & Telemetry (`#/events`) | Event explorer: time range, run, type, source, severity, search; raw record | `/events`, `/events/{id}` |
 | Detection & Alerts (`#/alerts/<id>`) | Alerts with filters; investigation drawer with supporting events | `/alerts`, `/alerts/{id}` |
 | Incidents (`#/incidents/<id>`) | Investigation workspace: attack flow, timeline, evidence, risk factors, response | `/incidents`, `/incidents/{id}`, `/runs/{id}` |

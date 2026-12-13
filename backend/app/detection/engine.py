@@ -105,8 +105,11 @@ def _first_window_reaching(events: list[Event], threshold: int, window: timedelt
 
 
 def _matches(event: Event, rule: RuleDefinition) -> bool:
-    """True if the event has every value the rule's `match` asks for."""
-    return all(field_value(event, name) == wanted for name, wanted in rule.match.items())
+    """True if the event has every value the rule's `match` asks for (any one of a list)."""
+    return all(
+        field_value(event, name) in (wanted if isinstance(wanted, list) else [wanted])
+        for name, wanted in rule.match.items()
+    )
 
 
 def _group_key(event: Event, rule: RuleDefinition) -> tuple[str, ...] | None:

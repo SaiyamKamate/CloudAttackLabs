@@ -1,0 +1,91 @@
+[
+  {
+    "timestamp": "2026-12-13T13:03:29.775600+00:00",
+    "actor": "admin",
+    "action": "run.start",
+    "object_type": "scenario_run",
+    "object_id": "303a2841-8df3-410d-982b-4d3a5b9e21c1",
+    "detail": {
+      "scenario_id": "http_method_abuse",
+      "lab_id": "8c974b5e-8356-4bb4-ba17-73ccf7aace1d",
+      "parameters": {
+        "attempts": 9,
+        "interval_seconds": 1,
+        "verification_check": "methods_remain_refused"
+      },
+      "authorization_runs_used": 1,
+      "authorization_max_runs": 1,
+      "target_name": "shopcloud-ec2",
+      "base_url": "http://127.0.0.1:8090",
+      "resolved_ip": "127.0.0.1",
+      "instance_id": "shopcloud-ec2"
+    }
+  },
+  {
+    "timestamp": "2026-12-13T13:03:50.321120+00:00",
+    "actor": "admin",
+    "action": "run.finish",
+    "object_type": "scenario_run",
+    "object_id": "303a2841-8df3-410d-982b-4d3a5b9e21c1",
+    "detail": {
+      "scenario_id": "http_method_abuse",
+      "outcome": "completed",
+      "summary": {
+        "scenario": "http_method_abuse",
+        "target": "http://127.0.0.1:8090",
+        "endpoint": "/api/products",
+        "methods": [
+          "PUT",
+          "PATCH",
+          "DELETE"
+        ],
+        "attempts_sent": 9,
+        "refused_405": 9,
+        "other": 0,
+        "accepted_2xx": 0,
+        "errors": 0,
+        "products_unchanged": true,
+        "method_control_failed": false,
+        "verification": {
+          "check": "methods_remain_refused",
+          "passed": true,
+          "still_refused": true,
+          "products_unchanged": true,
+          "sent": {
+            "endpoint": "/api/products",
+            "methods": [
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          },
+          "received": {
+            "statuses": {
+              "PUT": 405,
+              "PATCH": 405,
+              "DELETE": 405
+            }
+          },
+          "error": null
+        }
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-13T13:04:52.513059+00:00",
+    "actor": "admin",
+    "action": "cleanup",
+    "object_type": "scenario_run",
+    "object_id": "303a2841-8df3-410d-982b-4d3a5b9e21c1",
+    "detail": {
+      "scenario_id": "http_method_abuse",
+      "trigger": "manual",
+      "steps_done": [
+        "reset_target_state"
+      ],
+      "steps_failed": {},
+      "responses_reverted": [],
+      "outcome": "success"
+    }
+  }
+]

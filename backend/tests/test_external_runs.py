@@ -202,6 +202,45 @@ def test_authentication_abuse_against_a_registered_shopcloud(api, db, shop, scri
     assert not {"start", "stop", "reset", "recreate"} & set(api.adapter.calls)
 
 
+def test_http_method_abuse_against_a_registered_shopcloud(api, db, shop, monkeypatch):
+    def fake_execute(script_path, base_url, parameters, timeout_seconds):
+        statuses = [shop.request(("PUT", "PATCH", "DELETE")[i % 3], "/api/products").status_code
+                    for i in range(int(parameters["attempts"]))]
+        return RunResult(outcome="completed", summary={"refused_405": statuses.count(405), "errors": 0},
+                         error=None, exit_code=0)
+
+    monkeypatch.setattr(service_module.runner, "execute_script", fake_execute)
+    target = ready_target(api)
+    # The authorization names only authentication_abuse: this scenario needs its own.
+    refused = start_run(api, target["lab_id"], "http_method_abuse")
+    assert refused.status_code == 409 and refused.json()["error"] == "not_authorized"
+    api.post(f"{API}/targets/{target['id']}/authorizations/{target['authorization']['id']}/revoke")
+    granted = api.post(f"{API}/targets/{target['id']}/authorizations", json={
+        "scenario_ids": ["http_method_abuse"], "duration_minutes": 30, "authorized_by": "Sam",
+        "acknowledgement": True, "max_runs": 1,
+    })
+    assert granted.status_code == 201, granted.text
+
+    run = start_run(api, target["lab_id"], "http_method_abuse")
+    assert run.status_code == 201, run.text
+    finished = wait_terminal(api, run.json()["id"])
+    assert finished["status"] == "completed", finished
+    assert finished["summary"]["refused_405"] == 9
+    # The check after the run went to the same ShopCloud, which refused every method again.
+    verification = finished["summary"]["verification"]
+    assert verification["passed"] is True, verification
+    assert verification["received"] == {"statuses": {"PUT": 405, "PATCH": 405, "DELETE": 405}}
+
+    # ShopCloud's own 405 records, from its signed feed. The check's requests are not evidence.
+    events = list(db.scalars(select(Event).where(Event.event_type == "method_not_allowed")))
+    assert len(events) == 9
+    assert all(e.raw_event_reference.startswith("integration:shopcloud:") for e in events)
+    assert {(e.raw["method"], e.raw["path"], e.raw["status"]) for e in events} == {
+        (method, "/api/products", 405) for method in ("PUT", "PATCH", "DELETE")}
+    alerts = api.get(f"{API}/alerts", params={"run_id": finished["id"]}).json()
+    assert [(a["rule_id"], a["event_count"]) for a in alerts] == [("http_method_abuse", 9)]
+
+
 # --- authorization is required, scoped and spent ------------------------------------
 def test_no_run_without_an_authorization(api, script_calls):
     target = ready_target(api, authorize=False)

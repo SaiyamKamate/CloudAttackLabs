@@ -632,9 +632,19 @@ def run_events(api: Api, run_id: str) -> list[dict]:
         since = page[-1]["timestamp"]
 
 
-# What each rule counts and groups by, as far as the event API shows it (rules/*.yaml).
+def event_method(event: dict) -> str:
+    """The HTTP method of an application event: its `action` is "<method> <path>"."""
+    return (event.get("action") or "").partition(" ")[0]
+
+
+# What each rule counts and groups by, as far as the event API shows it (rules/*.yaml):
+# event type, group and, where the rule's `match` narrows it further, which events count.
+HTTP_METHOD_ABUSE_METHODS = ("PUT", "PATCH", "DELETE")
 RULE_VIEW = {
     "repeated_failed_logins": ("authentication_failure", lambda e: (e.get("source_ip"),)),
+    "http_method_abuse": ("method_not_allowed",
+                          lambda e: (e.get("source_ip"), (e.get("action") or "").partition(" ")[2]),
+                          lambda e: event_method(e) in HTTP_METHOD_ABUSE_METHODS),
     "repeated_access_denied": ("authorization_denied", lambda e: (e.get("username"), e.get("resource"))),
     "suspicious_container_process": ("suspicious_process", lambda e: (e.get("resource"),)),
 }
@@ -664,8 +674,8 @@ def false_positive_table(record: dict) -> dict:
     rows = []
     for check in rules:
         rule = check["rule"]
-        event_type, group = RULE_VIEW.get(rule, (None, None))
-        matching = [e for e in events if e["event_type"] == event_type]
+        event_type, group, *counts = RULE_VIEW.get(rule, (None, None))
+        matching = [e for e in events if e["event_type"] == event_type and all(keep(e) for keep in counts)]
         groups: dict[tuple, list[datetime]] = {}
         for event in matching:
             groups.setdefault(group(event), []).append(parse_time(event["timestamp"]))

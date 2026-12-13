@@ -30,7 +30,7 @@ def servers():
             self.send_response(200)
             self.end_headers()
 
-        do_GET = do_POST = _hit
+        do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = _hit
 
         def log_message(self, *args):
             pass
@@ -48,7 +48,7 @@ def servers():
             self.send_header("Content-Length", "0")
             self.end_headers()
 
-        do_GET = do_POST = _redirect
+        do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = _redirect
 
         def log_message(self, *args):
             pass

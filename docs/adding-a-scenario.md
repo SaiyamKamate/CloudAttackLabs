@@ -106,7 +106,7 @@ execution:
     verification_check: access_remains_denied
 ```
 
-After the run, the engine repeats that check once and stores the result in the run's summary. `access_remains_denied` is the only post-run check there is.
+After the run, the engine repeats that check once and stores the result in the run's summary. The post-run checks are `access_remains_denied` (one more `GET /api/orders` as the scenario's `username`, still refused with 403) and `methods_remain_refused` (PUT, PATCH and DELETE once more on the product list, each refused with 405, with the products unchanged; it uses no account, and it is skipped and reported as not passed if the script already found the control broken). `http_method_abuse` has only such a check and no response, because ShopCloud's own 405 already prevents the change.
 
 ### Cleanup steps
 
@@ -177,7 +177,7 @@ default_threshold: 5               # fallbacks; the scenario's detection wins
 default_window_seconds: 60
 ```
 
-`group_by` and `match` may use `source_ip`, `username`, `resource`, `actor`, `action`, `outcome`, or `raw.<name>` for a field of the original log record. The rule fires when one group has `threshold` events within `window_seconds`, and makes one alert per run and group. An invalid rule file is skipped and logged; a scenario whose rule is missing runs normally but raises no alert (the backend logs "detection rule ... not found").
+`group_by` and `match` may use `source_ip`, `username`, `resource`, `actor`, `action`, `outcome`, or `raw.<name>` for a field of the original log record. A `match` value may be a list: any one of its values is accepted. The rule fires when one group has `threshold` events within `window_seconds`, and makes one alert per run and group. An invalid rule file is skipped and logged; a scenario whose rule is missing runs normally but raises no alert (the backend logs "detection rule ... not found").
 
 Choose the threshold so that the scenario crosses it clearly and normal use does not: `authentication_abuse` sends 20 failed logins against a threshold of 10. Remember that all ShopCloud traffic shares one source IP (see [known limitations](known-limitations.md#every-source-ip-is-the-docker-gateway-address)), so a rule grouped by `source_ip` will also count anyone else using the shop during the run.
 
@@ -185,7 +185,7 @@ Choose the threshold so that the scenario crosses it clearly and normal use does
 
 Add unit tests in `backend/tests/` (they need no Docker):
 
-- The definition loads: copy `test_loads_the_shipped_scenario` in `test_scenario_engine.py`. That test, and `test_both_scenarios_are_listed` in `test_unauthorized_resource_access.py`, compare the list of scenarios exactly, so add your id there too.
+- The definition loads: copy `test_loads_the_shipped_scenario` in `test_scenario_engine.py`. That test, and `test_every_shopcloud_scenario_is_listed` in `test_unauthorized_resource_access.py`, compare the list of scenarios exactly, so add your id there too.
 - The rule loads and fires at the threshold, not one below, and not when events are spread over more than the window: see `test_detection.py` and the denial tests in `test_unauthorized_resource_access.py` ("four denials raise no alert", "five denials raise one alert").
 - Events that must not count do not count (for example "401 without a token does not count").
 - If the script can fail on purpose, a test for that summary.

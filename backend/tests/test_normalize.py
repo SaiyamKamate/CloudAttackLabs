@@ -51,6 +51,7 @@ def record(event="login_failed", *, request_id=None, offset=1.0, **over):
         ("login_rate_limited", "rate_limit_triggered", "low"),
         ("access_granted", "resource_access", "info"),
         ("access_denied", "authorization_denied", "low"),
+        ("method_not_allowed", "method_not_allowed", "low"),
         ("rate_limit_changed", "config_changed", "info"),
         ("lab_reset", "config_changed", "info"),
     ],
@@ -148,11 +149,12 @@ def test_raw_record_is_kept_as_evidence(session):
 @pytest.mark.parametrize(
     "event_name,outcome",
     [("login_success", "success"), ("login_failed", "failure"), ("login_rate_limited", "denied"),
-     ("access_granted", "success"), ("access_denied", "denied"), ("lab_reset", None)],
+     ("access_granted", "success"), ("access_denied", "denied"),
+     ("method_not_allowed", "denied"), ("lab_reset", None)],
 )
 def test_schema_1_1_context_comes_from_the_record(event_name, outcome):
     event = normalize(record(event_name), ctx())
-    assert event.schema_version == "1.2"  # 1.2 (D4) adds only a source and an event type
+    assert event.schema_version == "1.3"  # 1.2 and 1.3 add only a source and event types
     assert (event.provider, event.actor, event.action, event.outcome) == ("local", "lab_user", "POST /api/login", outcome)
     assert event.synthetic is False and event.cloud_account is None and event.region is None
 

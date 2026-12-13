@@ -252,7 +252,7 @@ def test_marker_write_becomes_an_iam_policy_changed_event():
     assert event.resource == "iam-role:cal-d4-lab" and event.provider == "aws" and event.region == "us-east-1"
     assert event.source_ip is None and event.cloud_account is None
     assert event.raw_event_reference == f"cloudtrail:iam:{detail['eventID']}"
-    assert event.schema_version == SCHEMA_VERSION == "1.2"
+    assert event.schema_version == SCHEMA_VERSION == "1.3"
     assert event.message == "cal-d4-scenario put inline policy cal-d4-marker on role cal-d4-lab"
     assert (event.run_id, event.lab_id, event.scenario_id) == (CTX.run_id, CTX.lab_id, CTX.scenario_id)
     assert event.correlation_key == f"run:{CTX.run_id}|actor:cal-d4-scenario"

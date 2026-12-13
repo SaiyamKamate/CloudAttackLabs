@@ -1,0 +1,26 @@
+id: http_method_abuse
+# Fires when one source sends one endpoint many requests with a method it does
+# not accept. The threshold and window for a run come from the scenario's
+# `detection` section; the values below are only fallbacks.
+event_type: method_not_allowed
+# One group per source and requested path: PUT, PATCH and DELETE on the same
+# endpoint count together. `raw.` fields are read from the
+# original ShopCloud log record kept with each event.
+group_by:
+  - source_ip
+  - raw.path
+# Only PUT, PATCH and DELETE, the methods the scenario sends. POST is left out on
+# purpose: it can change data too, but it is outside this scenario's scope. HEAD
+# and OPTIONS (an uptime check, a browser's preflight) are not counted either.
+# The values are case-sensitive.
+match:
+  raw.status: 405
+  raw.method: [PUT, PATCH, DELETE]
+severity: medium
+title: Repeated PUT, PATCH or DELETE requests the endpoint does not allow
+description: >
+  One source sent the same endpoint enough PUT, PATCH or DELETE requests it
+  does not accept, within the window, to look like deliberate probing for a
+  way to change or delete data.
+default_threshold: 5
+default_window_seconds: 60

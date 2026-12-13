@@ -1,12 +1,12 @@
 """HTTP client for the lab target (ShopCloud), per docs/shopcloud-interface.md.
 
 The calls the platform needs: health, login, reading the protected resource,
-the rate limit and reset.
+the refused-method check, the rate limit and reset.
 """
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol
 
 import httpx
@@ -41,12 +41,27 @@ class AccessResult:
     error: Optional[str] = None             # set when a request itself failed
 
 
+# The refused-method check: fixed, so no caller can choose another endpoint or method.
+METHOD_CHECK_ENDPOINT = "/api/products"
+METHOD_CHECK_METHODS = ("PUT", "PATCH", "DELETE")
+
+
+@dataclass(frozen=True)
+class MethodCheckResult:
+    """What the read-only product list answered to each method it must refuse."""
+
+    statuses: dict[str, int] = field(default_factory=dict)  # method -> HTTP status, for each one sent
+    products_unchanged: Optional[bool] = None  # None if the list could not be read before and after
+    error: Optional[str] = None                # set when a request itself failed
+
+
 class TargetClient(Protocol):
     def health(self) -> TargetHealth: ...
     def wait_healthy(self, timeout_seconds: float = 30) -> TargetHealth: ...
     def reset(self) -> None: ...
     def login(self, username: str, password: str) -> LoginResult: ...
     def read_orders(self, username: str, password: str) -> AccessResult: ...
+    def check_refused_methods(self) -> MethodCheckResult: ...
     def set_rate_limit(
         self, enabled: bool, max_attempts: Optional[int] = None, window_seconds: Optional[int] = None
     ) -> Optional[dict[str, Any]]: ...
@@ -148,6 +163,37 @@ class HttpTargetClient:
         except (httpx.HTTPError, ValueError, AttributeError) as exc:
             return AccessResult(error=f"{type(exc).__name__}: {exc}")
         return AccessResult(login_status=200, status_code=response.status_code)
+
+    def check_refused_methods(self) -> MethodCheckResult:
+        """Send PUT, PATCH and DELETE once each to the read-only product list, between two reads of it.
+
+        No body, login or token. Stops at the first method the target accepts.
+        Used by the methods_remain_refused verification.
+        """
+        url = f"{self.base_url}{METHOD_CHECK_ENDPOINT}"
+        statuses: dict[str, int] = {}
+        try:
+            before = self._products(url)
+            for method in METHOD_CHECK_METHODS:
+                response = (self._http or httpx).request(method, url, follow_redirects=False, timeout=self._timeout)
+                statuses[method] = response.status_code
+                if response.is_success:
+                    break
+            after = self._products(url)
+        except (httpx.HTTPError, TargetError) as exc:
+            return MethodCheckResult(statuses=statuses, error=f"{type(exc).__name__}: {exc}")
+        return MethodCheckResult(statuses=statuses, products_unchanged=after == before)
+
+    def _products(self, url: str) -> list:
+        response = self._get(url, timeout=self._timeout)
+        try:
+            body = response.json() if response.status_code == 200 else None
+        except ValueError:
+            body = None
+        products = body.get("products") if isinstance(body, dict) else None
+        if not isinstance(products, list):
+            raise TargetError(f"GET {METHOD_CHECK_ENDPOINT} returned no product list (HTTP {response.status_code})")
+        return products
 
     def get_rate_limit(self) -> dict[str, Any]:
         """GET /lab/rate-limit: the rate limit as the target keeps it (read-only).

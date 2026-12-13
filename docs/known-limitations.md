@@ -9,7 +9,7 @@ These are outside version 1.0, as planned in the project guide (section 2, "Vers
 | Not built | Status in the project guide |
 |---|---|
 | Kubernetes | Deferred. `LabAdapter` (`backend/app/lab_manager/adapter.py`) is the interface a Kubernetes adapter would implement |
-| AWS, Azure, GCP | Azure and GCP: deferred. AWS: partial. A ShopCloud on EC2 can be a registered external target (demonstrated, [demos/ec2-shopcloud.md](demos/ec2-shopcloud.md)); the AWS IAM lab with CloudTrail detection is implemented locally and tested with simulated AWS only, never run in AWS ([aws-iam-lab.md](aws-iam-lab.md)). A general AWS connector is Phase 5 of the [roadmap](architecture/PHASE0_AUDIT_AND_ROADMAP.md). Cloud connection methods are listed as unavailable in Target Management |
+| AWS, Azure, GCP | Azure and GCP: deferred. AWS: partial. A ShopCloud on EC2 can be a registered external target (demonstrated, [demos/ec2-shopcloud.md](demos/ec2-shopcloud.md) and [HTTP method abuse](evidence/http-method-abuse-ec2/README.md)); the AWS IAM lab with CloudTrail detection is implemented locally and tested with simulated AWS only, never run in AWS ([aws-iam-lab.md](aws-iam-lab.md)). A general AWS connector is Phase 5 of the [roadmap](architecture/PHASE0_AUDIT_AND_ROADMAP.md). Cloud connection methods are listed as unavailable in Target Management |
 | Machine learning | Out of scope. Detection is rule-based and the risk score is an explained sum of factors from a versioned model file |
 | Prometheus | Optional, "add if time permits". Not added |
 | `isolate_container` response | Accepted in a scenario file, but requesting it gives 409 `action_not_supported` |
@@ -36,7 +36,7 @@ The other side of the same design: outside a run, nothing is collected, stored o
 
 Each registered target now has a `telemetry_sources` record (kind, last verified, last error), with an `enabled` flag and a `cursor` kept for continuous collection. Nothing reads them yet: continuous collection comes with continuous detection in Phase 4, because collecting outside a run would otherwise take events away from the run that caused them.
 
-To see what the rules make of normal traffic, run the `benign_baseline` scenario while the traffic is sent: it is an observation run, which sends nothing, collects for 600 s like any run and then checks every rule. In the evaluation, 10 minutes of benign traffic with near-misses (9 failed logins in 60 s, 4 denials) stored 329 events and raised 1 alert, a false positive from `suspicious_container_process` for an ordinary `date` in the test container (see [thresholds](#thresholds-and-benign-traffic-are-the-projects-own) and the [evaluation](evaluation-results.md#false-positives)).
+To see what the rules make of normal traffic, run the `benign_baseline` scenario (**Run benign baseline** on the Experiment Runs page) while the traffic is sent: it is an observation run, which sends nothing, collects for 600 s like any run and then checks every rule. In the evaluation, 10 minutes of benign traffic with near-misses (9 failed logins in 60 s, 4 denials) stored 329 events and raised 1 alert, a false positive from `suspicious_container_process` for an ordinary `date` in the test container (see [thresholds](#thresholds-and-benign-traffic-are-the-projects-own) and the [evaluation](evaluation-results.md#false-positives)).
 
 ## Every source IP is the Docker gateway address
 
@@ -51,6 +51,10 @@ Rules are evaluated once, when the scenario's script has finished, over all of t
 ## Thresholds and benign traffic are the project's own
 
 The thresholds (10 failed logins in 60 s, 5 denials in 60 s, 1 process in the test container) were chosen for these scenarios, and the scenarios were written to cross them. The 100% detection rate in the evaluation shows that the pipeline works end to end; it says little about how well the rules separate attacks from normal use. The benign baseline shows the two count rules hold one below their thresholds, and that `suspicious_container_process` flags every process in the test container, an operator's `date` included: 1 of the 3 rules raised a false positive in that session. The benign traffic used in the evaluation is a script, not recorded user behaviour. See the evaluation's [threats to validity](evaluation-results.md#threats-to-validity).
+
+## `http_method_abuse` cannot see intent
+
+The rule counts PUT, PATCH and DELETE requests answered 405, from one source on one path, 5 in 60 s. Refused HEAD and OPTIONS requests do not count. POST is intentionally outside this scenario's detection scope, so repeated refused POST requests raise no alert. Method matching is case-sensitive: ShopCloud refuses a method sent as `put` or `Delete` with 405 and logs it as sent, but the rule does not count it. A faulty but legitimate client that repeats one of the three methods still looks the same as an attack. The scenario has no response action: the existing ones limit logins, suspend an account or stop a container, and none of them affects a refused method. It has been run on the bundled local lab, and in automated tests against an in-process ShopCloud registered as a target. It was also run once against a ShopCloud on AWS EC2, on 13 December 2026 ([evidence](evidence/http-method-abuse-ec2/README.md)). That is one successful run, not a measured detection rate, and the scenario is not part of the November 2026 evaluation. As for every scenario, detection runs after the script has finished, not in real time.
 
 ## `stop_container` trusts Docker labels
 
