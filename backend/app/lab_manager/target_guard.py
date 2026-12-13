@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from .adapter import LabAdapter, LabAdapterError
-from .target import AccessResult, LoginResult, TargetError, TargetHealth
+from .target import AccessResult, LoginResult, MethodCheckResult, TargetError, TargetHealth
 
 
 class TargetUrlRefused(Exception):
@@ -239,6 +239,12 @@ class GuardedTargetClient:
         if error:
             return AccessResult(error=error)
         return self._inner.read_orders(username, password)
+
+    def check_refused_methods(self) -> MethodCheckResult:
+        error = self._refusal()
+        if error:
+            return MethodCheckResult(error=error)
+        return self._inner.check_refused_methods()
 
     def set_rate_limit(self, enabled: bool, max_attempts=None, window_seconds=None):
         self._require()

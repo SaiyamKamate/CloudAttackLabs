@@ -14,6 +14,11 @@ export function verificationText(v) {
   if (v.still_denied === false && status) {
     return `Verification FAILED: access is no longer denied (${request} returned ${status}).`
   }
+  if (v.still_refused !== undefined && v.received && !v.error) {
+    const answers = Object.entries(v.received.statuses ?? {}).map(([method, code]) => `${method} ${code}`).join(', ')
+    const products = v.products_unchanged === true ? 'the products did not change' : 'the products CHANGED'
+    return `Verification ${v.passed ? 'passed' : 'FAILED'}: ${v.sent.endpoint} answered ${answers} (405 expected), and ${products}.`
+  }
   if (v.passed) return `Verification passed: ${v.check}.`
   return `Verification FAILED: ${v.check} could not be confirmed${v.error ? ` (${v.error})` : ''}.`
 }

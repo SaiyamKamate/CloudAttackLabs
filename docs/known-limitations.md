@@ -52,6 +52,10 @@ Rules are evaluated once, when the scenario's script has finished, over all of t
 
 The thresholds (10 failed logins in 60 s, 5 denials in 60 s, 1 process in the test container) were chosen for these scenarios, and the scenarios were written to cross them. The 100% detection rate in the evaluation shows that the pipeline works end to end; it says little about how well the rules separate attacks from normal use. The benign baseline shows the two count rules hold one below their thresholds, and that `suspicious_container_process` flags every process in the test container, an operator's `date` included: 1 of the 3 rules raised a false positive in that session. The benign traffic used in the evaluation is a script, not recorded user behaviour. See the evaluation's [threats to validity](evaluation-results.md#threats-to-validity).
 
+## `http_method_abuse` counts every refused method
+
+The rule counts all 405 answers from one source on one path, 5 in 60 s. A rule cannot list several methods, so a HEAD or OPTIONS request that ShopCloud refuses counts like a PUT or DELETE. The scenario has no response action: the existing ones limit logins, suspend an account or stop a container, and none of them affects a refused method. It has been run on the bundled local lab, and in automated tests against an in-process ShopCloud registered as a target. It has not been run on AWS EC2, and it is not part of the November 2026 evaluation.
+
 ## `stop_container` trusts Docker labels
 
 The `stop_container` response, and the container scenario's exec, accept a container only if it has the label `cloudattacklab.role=test-target` and the Compose project label `com.docker.compose.project=cloudattacklab-lab`. Labels are set by whoever creates the container, so anyone who can create containers on this Docker engine could label another container that way. That person already has full control of Docker (and the host), so this is not a way in for anyone who did not have it, but the check is a guard against mistakes, not a security boundary.

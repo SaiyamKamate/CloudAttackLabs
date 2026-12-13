@@ -1,0 +1,45 @@
+schema_version: "1.0"
+id: http_method_abuse
+name: HTTP Method Abuse
+category: application
+description: >
+  Sends a bounded number of PUT, PATCH and DELETE requests to ShopCloud's
+  read-only product list. Checks that every request is refused with 405, that
+  the products do not change, and that the repeated refusals are detected.
+version: 1.0.0
+target: shopcloud
+type: application
+
+# No capability to ask for: the product list is public. The script reads it
+# first and fails the run, sending nothing else, if the target has none.
+requires: []
+
+prerequisites:
+  - check: http_health
+
+execution:
+  script: http_method_abuse.py
+  timeout_seconds: 60
+  parameters:
+    # The endpoint and the methods are fixed in the script.
+    attempts: 9
+    interval_seconds: 1
+    # After the run the engine sends each method once more and reads the
+    # products before and after. There is no response action: ShopCloud's own
+    # 405 is what prevents the change.
+    verification_check: methods_remain_refused
+
+expected_telemetry:
+  - source: application
+    event_type: method_not_allowed
+    min_count: 5
+
+detection:
+  rule: http_method_abuse
+  threshold: 5
+  window_seconds: 60
+
+cleanup:
+  enabled: true
+  steps:
+    - reset_target_state

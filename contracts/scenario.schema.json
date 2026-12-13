@@ -83,6 +83,7 @@
         "rate_limit_triggered",
         "authorization_denied",
         "resource_access",
+        "method_not_allowed",
         "container_started",
         "container_stopped",
         "suspicious_process",

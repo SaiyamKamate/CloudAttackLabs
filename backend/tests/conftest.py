@@ -25,7 +25,14 @@ from app.auth.deps import get_current_user  # noqa: E402
 from app.db import get_session  # noqa: E402
 from app.lab_manager.adapter import ContainerStatus, LabAdapter, LabAdapterError  # noqa: E402
 from app.lab_manager.router import get_adapter, get_target_clients  # noqa: E402
-from app.lab_manager.target import AccessResult, LoginResult, TargetError, TargetHealth  # noqa: E402
+from app.lab_manager.target import (  # noqa: E402
+    METHOD_CHECK_METHODS,
+    AccessResult,
+    LoginResult,
+    MethodCheckResult,
+    TargetError,
+    TargetHealth,
+)
 from app.main import create_app  # noqa: E402
 from app.models import Base, User  # noqa: E402
 
@@ -134,6 +141,9 @@ class FakeTarget:
         self.restriction_broken = False
         self.fail_orders = False
         self.order_reads: list[str] = []
+        # The read-only product list: the status each refused method gets.
+        self.method_status = 405
+        self.method_checks = 0
         # Suspended test accounts, as ShopCloud keeps them (/lab/accounts). `ignores_suspension`
         # is a broken target that accepts the change but still lets the account in.
         self.disabled_accounts: set[str] = set()
@@ -181,6 +191,13 @@ class FakeTarget:
             return AccessResult(login_status=401, error="login did not return 200")
         allowed = self.roles.get(username) == "user" or self.restriction_broken
         return AccessResult(login_status=200, status_code=200 if allowed else 403)
+
+    def check_refused_methods(self) -> MethodCheckResult:
+        self.method_checks += 1
+        return MethodCheckResult(
+            statuses={method: self.method_status for method in METHOD_CHECK_METHODS},
+            products_unchanged=self.method_status == 405,
+        )
 
     def get_rate_limit(self) -> dict:
         if self.fail_rate_limit:

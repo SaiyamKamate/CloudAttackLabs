@@ -97,7 +97,9 @@ def test_attack_scenario_still_needs_a_script_and_a_rule(tmp_path, field):
 def test_every_rule_is_checked_with_the_threshold_of_the_scenario_that_uses_it():
     engine = ScenarioEngine(SHIPPED, TARGETS, {"test_container"})
     checks = {c.rule: c for c in observation_checks(load_rules(ROOT / "rules"), engine.list())}
-    assert set(checks) == {"repeated_failed_logins", "repeated_access_denied", "suspicious_container_process"}
+    assert set(checks) == {"http_method_abuse", "repeated_failed_logins", "repeated_access_denied",
+                           "suspicious_container_process"}
+    assert (checks["http_method_abuse"].threshold, checks["http_method_abuse"].window_seconds) == (5, 60)
     assert (checks["repeated_failed_logins"].threshold, checks["repeated_failed_logins"].taken_from) == (
         10, "scenario authentication_abuse")
     assert (checks["repeated_access_denied"].threshold, checks["repeated_access_denied"].window_seconds) == (5, 60)
@@ -240,7 +242,7 @@ def test_near_misses_raise_nothing(client, adapter, file_engine, monkeypatch):
     assert done["status"] == "completed", done["error"]
     assert done["summary"]["script"] is None
     assert {r["rule"] for r in done["parameters"]["detection_rules"]} == {
-        "repeated_failed_logins", "repeated_access_denied", "suspicious_container_process"}
+        "http_method_abuse", "repeated_failed_logins", "repeated_access_denied", "suspicious_container_process"}
     with Session(file_engine) as session:
         types = sorted(e.event_type for e in session.scalars(select(Event).where(Event.run_id == uuid.UUID(run["id"]))))
         assert types.count("authentication_failure") == 9
@@ -248,7 +250,7 @@ def test_near_misses_raise_nothing(client, adapter, file_engine, monkeypatch):
         assert session.scalars(select(Alert)).first() is None
     report = client.get(f"{API}/runs/{run['id']}/report").json()
     assert report["detection"]["rule"] is None
-    assert len(report["detection"]["rules"]) == 3
+    assert len(report["detection"]["rules"]) == 4
     assert report["alerts"] == []
 
 

@@ -51,7 +51,7 @@ Implemented in version 1.0:
 
 | Area | What is implemented |
 |---|---|
-| Attack scenarios | Three attack scenarios, each with a detection rule and cleanup: `authentication_abuse` (repeated failed logins), `unauthorized_resource_access` (reading data a user may not see), `suspicious_container_activity` (a shell started in a container). A fourth, `benign_baseline`, attacks nothing and is used to measure false positives |
+| Attack scenarios | Four attack scenarios, each with a detection rule and cleanup: `authentication_abuse` (repeated failed logins), `unauthorized_resource_access` (reading data a user may not see), `suspicious_container_activity` (a shell started in a container), `http_method_abuse` (PUT, PATCH and DELETE on a read-only endpoint; detected and checked, with no response action). Another, `benign_baseline`, attacks nothing and is used to measure false positives |
 | Target application | ShopCloud, a FastAPI web shop in its own container, plus an isolated test container with no network |
 | Telemetry | ShopCloud's own logs (read from Docker, or from Loki), Docker events and, optionally, Falco alerts, all normalized into one event schema |
 | Detection | YAML rules with thresholds and time windows, evaluated over the events of each scenario run |
@@ -422,6 +422,8 @@ Version 1.0 was evaluated on 17 November 2026 on one laptop:
 - All 30 approved responses were executed, verified and reverted by cleanup.
 - Ten minutes of benign traffic raised one false positive.
 
+`http_method_abuse` was added later (December 2026) and is not part of these numbers.
+
 These results come from one machine and from scenarios that were designed together with their detection rules. The [evaluation results](docs/evaluation-results.md) explain the threats to validity, why these numbers prove less than they seem, and how to repeat the measurements.
 
 ## Documentation
@@ -473,7 +475,7 @@ From the repository root, inside Ubuntu (WSL), with Python 3:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements.txt
-pytest backend/tests        # 1168 passed, 4 skipped (PostgreSQL only), 8 deselected (integration)
+pytest backend/tests        # 1191 passed, 4 skipped (PostgreSQL only), 9 deselected (integration)
 pytest scripts/tests        # 17 passed
 pytest shopcloud/tests      # 52 passed
 pytest -m integration       # starts the real lab with Docker; several minutes
@@ -485,7 +487,7 @@ Latest results, 12 December 2026. Each line is a separate test suite, so the cou
 
 | Suite | Result |
 |---|---|
-| Backend unit and API tests (`backend/tests`) | 1168 passed. 4 skipped: the PostgreSQL tests, run separately (next row). 8 deselected: the integration tests |
+| Backend unit and API tests (`backend/tests`) | 1191 passed. 4 skipped: the PostgreSQL tests, run separately (next row). 9 deselected: the integration tests |
 | PostgreSQL migration tests (throwaway PostgreSQL 16 container) | 4 passed |
 | Script tests (`scripts/tests`) | 17 passed |
 | ShopCloud tests (`shopcloud/tests`) | 52 passed |

@@ -144,6 +144,7 @@ def test_list_scenarios(client):
     assert [s["id"] for s in body] == [
         "authentication_abuse",
         "benign_baseline",
+        "http_method_abuse",
         "suspicious_container_activity",
         "unauthorized_resource_access",
     ]

@@ -88,6 +88,7 @@ One JSON object per line on stdout, for every request to `/api/*` and `/lab/*`.
 | `lab_reset` | Baseline restored | `config_changed` |
 | `account_disabled`, `account_enabled` | A test account suspended or enabled again | `config_changed` |
 | `login_account_disabled` | Login refused with 403 because the account is suspended | `other` |
+| `method_not_allowed` | A known path was asked for with a method it does not accept: 405. `username` is `null`, because no handler ran | `method_not_allowed` |
 
 `rate_limit_changed`, `lab_reset`, `account_disabled` and `account_enabled` record the platform's own control calls; CloudAttackLab never stores them as a run's evidence.
 
@@ -118,6 +119,8 @@ Every answer to a correctly signed request, including a 422, carries `X-CAL-Resp
 | `GET /integration/v1/events` | Query: `since` (ISO 8601, optional), `after_seq` (default 0), `limit` (1–1000, default 500) | `{"events": [...], "next_seq", "truncated", "latest_seq"}`, oldest first |
 
 CloudAttackLab requires the capabilities `login_endpoint`, `rate_limit_control` and `telemetry_feed_v1`. `protected_resource` is needed by `unauthorized_resource_access`, and `account_control` by its `suspend_test_account` response; ShopCloud lists all five.
+
+`http_method_abuse` asks for no capability. It needs two things of the reference ShopCloud: `GET /api/products`, a public read-only list answered as `{"products": [...]}`, and the `method_not_allowed` record of section 5. A target without the list fails the run before any other request is sent; the fake ShopCloud has neither.
 
 ### Event records (`shopcloud.security_event/1`)
 

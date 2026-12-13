@@ -635,6 +635,9 @@ def run_events(api: Api, run_id: str) -> list[dict]:
 # What each rule counts and groups by, as far as the event API shows it (rules/*.yaml).
 RULE_VIEW = {
     "repeated_failed_logins": ("authentication_failure", lambda e: (e.get("source_ip"),)),
+    # `action` is "<method> <path>": the rule counts every method on one path together.
+    "http_method_abuse": ("method_not_allowed",
+                          lambda e: (e.get("source_ip"), (e.get("action") or "").partition(" ")[2])),
     "repeated_access_denied": ("authorization_denied", lambda e: (e.get("username"), e.get("resource"))),
     "suspicious_container_process": ("suspicious_process", lambda e: (e.get("resource"),)),
 }

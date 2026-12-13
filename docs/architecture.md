@@ -158,7 +158,7 @@ A run goes through these steps (`scenario_engine/service.py`):
 | Falco alerts (`FALCO_ENABLED=true`) | Falco's JSON lines, through Docker or Loki like ShopCloud's | `source: falco`, `suspicious_process`, `rule_id` = Falco rule | `<docker\|loki>:falco:<time in ns>-<rule hash>` |
 | AWS CloudTrail Event history (AWS IAM lab only; [aws-iam-lab.md](aws-iam-lab.md)) | `LookupEvents` for `iam.amazonaws.com` in us-east-1, polled until the count settles (events arrive minutes late) | `source: cloud`, `iam_policy_changed`; `actor`/`username` = the principal's short name, `action` = `iam:<eventName>`, `outcome`, `provider: aws`, `region` | `cloudtrail:iam:<eventID>` |
 
-ShopCloud's event names map to event types like this (`telemetry/normalize.py`): `login_success` → `authentication_success`, `login_failed` → `authentication_failure`, `login_rate_limited` → `rate_limit_triggered`, `access_granted` → `resource_access`, `access_denied` → `authorization_denied`, `rate_limit_changed` and `lab_reset` → `config_changed`, anything else → `other`.
+ShopCloud's event names map to event types like this (`telemetry/normalize.py`): `login_success` → `authentication_success`, `login_failed` → `authentication_failure`, `login_rate_limited` → `rate_limit_triggered`, `access_granted` → `resource_access`, `access_denied` → `authorization_denied`, `method_not_allowed` → `method_not_allowed`, `rate_limit_changed` and `lab_reset` → `config_changed`, anything else → `other`.
 
 Rules for every source:
 
@@ -170,7 +170,7 @@ Rules for every source:
 
 ### The common event schema
 
-Every event, whatever its source, is a `NormalizedEvent` (`backend/app/schemas/event.py`, schema version `1.2`; JSON Schema copy in [`contracts/event.schema.json`](../contracts/event.schema.json)):
+Every event, whatever its source, is a `NormalizedEvent` (`backend/app/schemas/event.py`, schema version `1.3`; JSON Schema copy in [`contracts/event.schema.json`](../contracts/event.schema.json)):
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -184,14 +184,14 @@ Every event, whatever its source, is a `NormalizedEvent` (`backend/app/schemas/e
 | `resource` | string | yes | What was affected: `shopcloud`, `test_container` |
 | `message` | string | yes | Human-readable text |
 | `raw_event_reference` | string | yes | Pointer to the original record |
-| `schema_version` | string | default `1.2` | 1.1 added the optional `target_id`, `provider`, `actor`, `action`, `outcome`, `cloud_account`, `region` and `synthetic`; 1.2 added the `cloud` source and `iam_policy_changed` |
+| `schema_version` | string | default `1.3` | 1.1 added the optional `target_id`, `provider`, `actor`, `action`, `outcome`, `cloud_account`, `region` and `synthetic`; 1.2 added the `cloud` source and `iam_policy_changed`; 1.3 added `method_not_allowed` |
 | `lab_id`, `run_id` | UUID | no | The lab and run it belongs to |
 | `username` | string | no | The account involved |
 | `container_id` | string | no | The container involved |
 | `rule_id` | string | no | For Falco events: the Falco rule's name |
 | `correlation_key` | string | no | For example `run:<run_id>\|ip:<source_ip>` |
 
-Event types: `authentication_success`, `authentication_failure`, `rate_limit_triggered`, `authorization_denied`, `resource_access`, `container_started`, `container_stopped`, `suspicious_process`, `iam_policy_changed`, `scenario_started`, `scenario_finished`, `response_executed`, `config_changed`, `other`.
+Event types: `authentication_success`, `authentication_failure`, `rate_limit_triggered`, `authorization_denied`, `resource_access`, `method_not_allowed`, `container_started`, `container_stopped`, `suspicious_process`, `iam_policy_changed`, `scenario_started`, `scenario_finished`, `response_executed`, `config_changed`, `other`.
 
 The `platform` source and the types `scenario_started`, `scenario_finished` and `response_executed` are defined but no code stores such events: the timeline builds those entries from the run and the audit log instead. To change the schema: edit `event.py`, raise `SCHEMA_VERSION`, run `python backend/scripts/export_schemas.py`.
 

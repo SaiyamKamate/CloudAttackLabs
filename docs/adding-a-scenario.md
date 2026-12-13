@@ -106,7 +106,7 @@ execution:
     verification_check: access_remains_denied
 ```
 
-After the run, the engine repeats that check once and stores the result in the run's summary. `access_remains_denied` is the only post-run check there is.
+After the run, the engine repeats that check once and stores the result in the run's summary. The post-run checks are `access_remains_denied` (one more `GET /api/orders` as the scenario's `username`, still refused with 403) and `methods_remain_refused` (PUT, PATCH and DELETE once more on the product list, each refused with 405, with the products unchanged; it uses no account). `http_method_abuse` has only such a check and no response, because ShopCloud's own 405 already prevents the change.
 
 ### Cleanup steps
 
@@ -185,7 +185,7 @@ Choose the threshold so that the scenario crosses it clearly and normal use does
 
 Add unit tests in `backend/tests/` (they need no Docker):
 
-- The definition loads: copy `test_loads_the_shipped_scenario` in `test_scenario_engine.py`. That test, and `test_both_scenarios_are_listed` in `test_unauthorized_resource_access.py`, compare the list of scenarios exactly, so add your id there too.
+- The definition loads: copy `test_loads_the_shipped_scenario` in `test_scenario_engine.py`. That test, and `test_every_shopcloud_scenario_is_listed` in `test_unauthorized_resource_access.py`, compare the list of scenarios exactly, so add your id there too.
 - The rule loads and fires at the threshold, not one below, and not when events are spread over more than the window: see `test_detection.py` and the denial tests in `test_unauthorized_resource_access.py` ("four denials raise no alert", "five denials raise one alert").
 - Events that must not count do not count (for example "401 without a token does not count").
 - If the script can fail on purpose, a test for that summary.
