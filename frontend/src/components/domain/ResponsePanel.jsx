@@ -17,6 +17,7 @@ const ACTION_TITLES = {
   temporary_rate_limit: 'Temporary login rate limit',
   suspend_test_account: 'Suspend the probing test account',
   stop_container: 'Stop the test container',
+  quarantine_iam_role: 'Quarantine the AWS IAM lab role',
 }
 
 // The incident's response: recommendations, the response plan (each action with
@@ -373,7 +374,7 @@ function ActionCard({ response, collapsed = false, approve, reject, reverify, ro
       <div className="action-card-body">
         <div>{inPlainWords(response)}</div>
         <Steps steps={lifecycle(response, verification)} small />
-        {response.verification_result?.received?.statuses && (
+        {response.action === 'temporary_rate_limit' && response.verification_result?.received?.statuses && (
           <div className="small">
             Follow-up logins sent: {response.verification_result.sent.attempts}. ShopCloud answered:{' '}
             <code>{response.verification_result.received.statuses.map((s) => s ?? 'no answer').join(', ')}</code>

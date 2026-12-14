@@ -481,7 +481,7 @@ pytest shopcloud/tests      # 52 passed
 pytest -m integration       # starts the real lab with Docker; several minutes
 ```
 
-`scripts/test.sh` runs the backend, script and ShopCloud tests and the frontend lint and build; `scripts/test.sh --postgres` also runs the 4 PostgreSQL migration tests on a throwaway PostgreSQL. For the dashboard's development server, see the [frontend README](frontend/README.md).
+`scripts/test.sh` runs the backend, script and ShopCloud tests and the frontend lint, tests and build; `scripts/test.sh --postgres` also runs the 4 PostgreSQL migration tests on a throwaway PostgreSQL. For the dashboard's development server, see the [frontend README](frontend/README.md).
 
 Latest results, 13 December 2026, except the PostgreSQL and Docker integration rows (12 December). Each line is a separate test suite, so the counts must not be added together. The 4 PostgreSQL tests and the 9 integration tests belong to `backend/tests`, but are excluded from its 1208:
 

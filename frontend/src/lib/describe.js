@@ -23,38 +23,92 @@ export function verificationText(v) {
   return `Verification FAILED: ${v.check} could not be confirmed${v.error ? ` (${v.error})` : ''}.`
 }
 
+// Response actions. Each one the backend knows is named here; any other action gets
+// neutral wording, never that of a known one, so a new action cannot be misdescribed.
+
+// quarantine_iam_role takes no parameters: the role and the policies are fixed in the backend.
+const LAB_ROLE = 'the AWS IAM lab role /cal-d4/cal-d4-lab'
+const isQuarantine = (action) => action === 'quarantine_iam_role'
+
+// What approving does, as the end of "Approving will ...". Used when the backend sent no preview.
 export function describeParameters(response) {
-  if (response.action === 'stop_container') {
-    return `stop the test container ${response.parameters.container_id} (${response.parameters.target})`
+  const parameters = response.parameters ?? {}
+  switch (response.action) {
+    case 'stop_container':
+      return `stop the test container ${parameters.container_id} (${parameters.target})`
+    case 'suspend_test_account':
+      return `suspend the test account ${parameters.username} and revoke its sessions`
+    case 'temporary_rate_limit':
+      return `at most ${parameters.max_attempts} login attempts per ${parameters.window_seconds} seconds`
+    case 'quarantine_iam_role':
+      return `attach the AWS-managed policy AWSDenyAll, which denies every action, to ${LAB_ROLE}`
+    default:
+      return `run the action ${response.action ?? 'unknown'}`
   }
-  if (response.action === 'suspend_test_account') {
-    return `suspend the test account ${response.parameters.username} and revoke its sessions`
-  }
-  const { max_attempts: max, window_seconds: seconds } = response.parameters
-  return `at most ${max} login attempts per ${seconds} seconds`
 }
 
 export function responseTarget(response) {
-  if (response.action === 'stop_container') {
-    return response.parameters.target ? `${response.parameters.target} (${response.parameters.container_id ?? '—'})` : 'test container'
+  const parameters = response.parameters ?? {}
+  switch (response.action) {
+    case 'stop_container':
+      return parameters.target ? `${parameters.target} (${parameters.container_id ?? '—'})` : 'test container'
+    case 'suspend_test_account':
+      return `ShopCloud account ${parameters.username ?? '—'}`
+    case 'temporary_rate_limit':
+      return 'ShopCloud login'
+    case 'quarantine_iam_role':
+      return 'AWS IAM lab role /cal-d4/cal-d4-lab'
+    default:
+      return response.impact?.resource ?? 'Target not described'
   }
-  if (response.action === 'suspend_test_account') {
-    return `ShopCloud account ${response.parameters.username ?? '—'}`
-  }
-  return 'ShopCloud login'
 }
 
+// What a verification found, as a clause. Only fields the result carries are used.
 export function blockedSentence(result) {
-  if (result.check === 'container_not_running') {
-    return `the test container ${result.sent.container} is ${result.received.running ? 'STILL running' : 'no longer running'}`
+  const { check, received, sent } = result ?? {}
+  if (check === 'lab_role_quarantined') return quarantineFinding(result)
+  if (received && sent) {
+    if (check === 'container_not_running') {
+      return `the test container ${sent.container} is ${received.running ? 'STILL running' : 'no longer running'}`
+    }
+    if (check === 'login_refused_account_disabled') {
+      const account = received.account ?? {}
+      return `ShopCloud reports ${sent.username} as ${account.disabled ? 'suspended' : 'NOT suspended'} with ` +
+        `${account.active_sessions ?? '?'} active session(s), and a deliberately wrong login was answered ` +
+        `${received.login_status ?? 'with no answer'} (403 expected)`
+    }
+    if (received.blocked_429 !== undefined) {
+      return `${received.blocked_429} of ${sent.attempts} follow-up logins were blocked with 429`
+    }
   }
-  if (result.check === 'login_refused_account_disabled') {
-    const account = result.received.account ?? {}
-    return `ShopCloud reports ${result.sent.username} as ${account.disabled ? 'suspended' : 'NOT suspended'} with ` +
-      `${account.active_sessions ?? '?'} active session(s), and a deliberately wrong login was answered ` +
-      `${result.received.login_status ?? 'with no answer'} (403 expected)`
-  }
-  return `${result.received.blocked_429} of ${result.sent.attempts} follow-up logins were blocked with 429`
+  return checkFinding(result)
+}
+
+// Any other check: its name and outcome, nothing about what it looked at.
+function checkFinding(result) {
+  const name = result?.check ? `the check ${result.check}` : 'the check'
+  if (result?.passed === true) return `${name} passed`
+  if (result?.passed === false) return `${name} did not pass${result.error ? ` (${clause(result.error)})` : ''}`
+  return `${name} has no recorded details`
+}
+
+// A backend error that ends in a full stop, for use inside a sentence.
+function clause(text) {
+  return String(text).replace(/\.$/, '')
+}
+
+// lab_role_quarantined: whether AWSDenyAll was read on the role, and what the role could
+// still do (the probes are calls made as the lab role; each must be denied).
+function quarantineFinding(result) {
+  const attached = result.observed?.awsdenyall_attached
+  if (attached === false) return `AWSDenyAll is NOT attached to ${LAB_ROLE}`
+  const probes = Object.entries(result.probes?.observed ?? {})
+  if (attached !== true || probes.length === 0) return checkFinding(result)
+  const open = probes.filter(([, answer]) => answer !== 'deny')
+  const found = open.length === 0
+    ? `and all ${probes.length} test calls made as that role were denied`
+    : `but ${open.length} of ${probes.length} test calls made as that role were NOT denied (${open.map(([name, answer]) => `${name}: ${answer}`).join(', ')})`
+  return `AWSDenyAll is attached to ${LAB_ROLE}, ${found}`
 }
 
 // Statuses added by the response engine (Phase 3), the same for every action.
@@ -83,10 +137,20 @@ function engineWords(response) {
 // The status and verification result as one plain sentence.
 export function inPlainWords(response) {
   const result = response.verification_result
+  // First: its rollback and an inconclusive check mean something else than for the others.
+  const quarantine = isQuarantine(response.action) ? quarantineWords(response, result) : null
+  if (quarantine) return quarantine
   const shared = engineWords(response)
   if (shared) return shared
-  if (response.action === 'stop_container') return stopContainerWords(response, result)
-  if (response.action === 'suspend_test_account') return suspendAccountWords(response, result)
+  switch (response.action) {
+    case 'temporary_rate_limit': return rateLimitWords(response, result)
+    case 'stop_container': return stopContainerWords(response, result)
+    case 'suspend_test_account': return suspendAccountWords(response, result)
+    default: return otherActionWords(response, result)
+  }
+}
+
+function rateLimitWords(response, result) {
   switch (response.status) {
     case 'pending_approval':
       return 'Waiting for approval. Nothing has been changed on ShopCloud.'
@@ -165,6 +229,71 @@ function suspendAccountWords(response, result) {
   }
 }
 
+// AWSDenyAll on the AWS IAM lab role. Rollback and cleanup do not restore the state from before
+// (it held the unauthorized cal-d4-marker policy): they end at the role's baseline. Returns null
+// for the statuses the engine words the same for every action.
+function quarantineWords(response, result) {
+  const error = clause(result?.error ?? result?.reason ?? 'unknown error')
+  switch (response.status) {
+    case 'pending_approval':
+      return 'Waiting for approval. Nothing has been changed in AWS.'
+    case 'rejected':
+      return `Rejected by ${response.decided_by}. Nothing was changed in AWS.`
+    case 'approved':
+      return `Approved by ${response.decided_by}; AWSDenyAll is being attached to ${LAB_ROLE}.`
+    case 'executed':
+      return `AWSDenyAll was attached to ${LAB_ROLE}; it has not been verified yet.`
+    case 'verified':
+      return `Verified: ${blockedSentence(result)}.`
+    case 'failed':
+      if (result?.refused || result?.stage === 'capture_state') return `Failed, and this response changed nothing in AWS: ${error}.`
+      if (result?.stage === 'execute') return `Failed while attaching AWSDenyAll to ${LAB_ROLE}: ${error}.`
+      if (result?.observed) return `Failed: ${blockedSentence(result)}.`
+      return `Failed while verifying the quarantine of ${LAB_ROLE}: ${error}.`
+    case 'inconclusive':
+      return `Inconclusive: AWSDenyAll may be attached to ${LAB_ROLE}, but that it blocks the role could not be confirmed` +
+        `${result?.error || result?.reason ? ` (${error})` : ''}. It does not lower the risk score; verify it again.`
+    case 'reverted':
+      return `Reverted by cleanup or a reset: ${baselineFinding(response.rollback_result?.check)}.`
+    case 'rolled_back': {
+      const { reason, sent } = response.rollback_result ?? {}
+      return `Rolled back: ${baselineFinding({ outcome: 'passed', quarantined: sent?.quarantined })}${reason ? ` (reason: ${reason})` : ''}.`
+    }
+    default:
+      return null
+  }
+}
+
+// Where undoing a quarantine left the role. `quarantined` is whether AWSDenyAll is still attached.
+function baselineFinding(check) {
+  if (check?.outcome !== 'passed') return `the state of ${LAB_ROLE} was not confirmed`
+  const policy = { true: ' AWSDenyAll stays attached, as it was before the response', false: ' AWSDenyAll was detached' }[check.quarantined]
+  return `cal-d4-marker was removed from ${LAB_ROLE} and its baseline was verified${policy ? `;${policy}` : ''}`
+}
+
+// An action this dashboard has no wording for: its name, status and recorded error only.
+function otherActionWords(response, result) {
+  const action = `The action ${response.action ?? 'unknown'}`
+  switch (response.status) {
+    case 'pending_approval':
+      return `${action} is waiting for approval. Nothing has been changed.`
+    case 'rejected':
+      return `Rejected by ${response.decided_by}. Nothing was changed.`
+    case 'approved':
+      return `Approved by ${response.decided_by}; it is being applied.`
+    case 'executed':
+      return `${action} was executed; it has not been verified yet.`
+    case 'verified':
+      return `Verified: ${checkFinding(result)}.`
+    case 'failed':
+      return `${action} failed: ${clause(result?.error ?? 'unknown error')}.`
+    case 'reverted':
+      return `Reverted: ${response.action ?? 'the action'} was undone.${baselineWords(response)}`
+    default:
+      return `${action} has the status ${response.status ?? 'unknown'}.`
+  }
+}
+
 // What the baseline check after cleanup or a reset found (Phase 3), as a short clause.
 function baselineWords(response) {
   const outcome = response.rollback_result?.check?.outcome
@@ -200,7 +329,7 @@ export function auditDetail(row) {
     case 'response.rollback_requested':
       return `reason: ${detail.reason}`
     case 'response.rolled_back':
-      return 'restored state verified'
+      return isQuarantine(detail.action) ? 'lab role baseline verified' : 'restored state verified'
     case 'response.rollback_failed':
       return detail.error ?? `restored state not confirmed (${detail.outcome ?? 'failed'})`
     case 'response.cancelled':
@@ -208,10 +337,13 @@ export function auditDetail(row) {
     case 'response.approval_expired':
       return detail.reason ?? detail.because_status ?? ''
     case 'response.executed':
-      return detail.container ? `${detail.request} ${detail.container} (${detail.container_id})` : `${detail.request} ${JSON.stringify(detail.sent)}`
+      if (detail.container) return `${detail.request} ${detail.container} (${detail.container_id})`
+      if (detail.sent) return `${detail.request} ${JSON.stringify(detail.sent)}`
+      if (isQuarantine(detail.action)) return `${detail.request ?? 'attached'} ${detail.policy ?? 'AWSDenyAll'} on ${detail.role ?? LAB_ROLE}`
+      return detail.request ?? ''
     case 'response.verified':
     case 'response.failed':
-      return detail.received ? blockedSentence(detail) : detail.error ?? ''
+      return detail.received || detail.observed ? blockedSentence(detail) : detail.error ?? ''
     case 'response.reverted':
       return `by ${detail.trigger}`
     default:
@@ -221,11 +353,11 @@ export function auditDetail(row) {
 
 export function responseResult(result) {
   if (!result) return '—'
-  if (result.check === 'container_not_running' && result.received) {
+  if (result.check === 'container_not_running' && result.received && result.sent) {
     return `${result.passed ? 'passed' : 'failed'}: the test container ${result.sent.container} is ${result.received.running ? 'still running' : 'no longer running'}`
   }
-  if (result.received && result.sent) {
-    return `${result.passed ? 'passed' : 'failed'}: ${result.received.blocked_429} of ${result.sent.attempts} follow-up logins were blocked with 429`
+  if ((result.received && result.sent) || result.observed) {
+    return `${result.passed ? 'passed' : 'failed'}: ${blockedSentence(result)}`
   }
   return result.passed ? 'passed' : `failed${result.error ? `: ${result.error}` : ''}`
 }

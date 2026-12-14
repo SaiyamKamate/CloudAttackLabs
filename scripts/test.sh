@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run CloudAttackLab's tests.
 #
-#   scripts/test.sh               backend, script and ShopCloud unit tests, frontend lint and build
+#   scripts/test.sh               backend, script and ShopCloud unit tests, frontend lint, tests and build
 #   scripts/test.sh --postgres    also apply the migrations to a throwaway PostgreSQL container
 #                                 (removed afterwards with its anonymous volume)
 #   scripts/test.sh --integration also run the tests that start the real Docker lab (recreates it)
@@ -57,9 +57,9 @@ if "$PY" -m pytest -q -p no:cacheprovider scripts/tests; then ok "scripts"; else
 step "ShopCloud tests"
 if (cd shopcloud && "$PY" -m pytest -q -p no:cacheprovider); then ok "shopcloud"; else FAILED+=(shopcloud); fi
 
-step "Frontend lint and build"
+step "Frontend lint, tests and build"
 if command -v npm >/dev/null && [ -d frontend/node_modules ]; then
-  if (cd frontend && npm run -s lint && npm run -s build >/dev/null); then ok "frontend"; else FAILED+=(frontend); fi
+  if (cd frontend && npm run -s lint && npm run -s test && npm run -s build >/dev/null); then ok "frontend"; else FAILED+=(frontend); fi
 else
   warn "skipped: npm or frontend/node_modules not found (run npm ci in frontend/)"
 fi
