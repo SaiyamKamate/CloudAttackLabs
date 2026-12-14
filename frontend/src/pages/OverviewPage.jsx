@@ -1,36 +1,38 @@
 import { useMemo } from 'react'
-import {
-  Activity, AlertTriangle, FlaskConical, Gauge, RefreshCw, ShieldAlert, ShieldCheck, Siren,
-} from 'lucide-react'
 import { api } from '../api.js'
 import { usePlatform } from '../lib/context.js'
 import { useApi, useNow } from '../lib/hooks.js'
-import { TERMINAL_RUN, countBy, groupBy, loadRuns, time, timeBuckets } from '../lib/data.js'
-import { auditDetail, highestSeverity, runStatusTone } from '../lib/describe.js'
+import { countBy, dayBuckets, groupBy, loadEvents, loadRuns, runOutcome, time, timeBuckets } from '../lib/data.js'
+import { auditDetail, highestSeverity, labHealth, runStatusTone } from '../lib/describe.js'
 import { fmt, fmtAgo, humanize, shortId } from '../lib/format.js'
 import { navigate } from '../lib/router.js'
-import { MetricCard, PageHeader, Panel } from '../components/ui/Layout.jsx'
+import { MetricStrip, PageHeader, Panel, RefreshButton } from '../components/ui/Layout.jsx'
 import { SeverityBadge, StatusBadge } from '../components/ui/Badges.jsx'
 import { EmptyState, ErrorState, SkeletonRows } from '../components/ui/States.jsx'
-import { Donut, Legend, StackedBarChart } from '../components/ui/Charts.jsx'
+import { HBarList, Legend, StackedBarChart } from '../components/ui/Charts.jsx'
+import DataTable from '../components/ui/DataTable.jsx'
 import { SERIES_COLOURS } from '../lib/colours.js'
+import { RiskCell } from '../components/domain/RiskBreakdown.jsx'
 import HealthStatusPanel from '../components/domain/HealthStatusPanel.jsx'
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info']
-const RUN_SERIES = ['completed', 'cleaned_up', 'incomplete', 'failed', 'running', 'pending']
+const MAX_DAILY = 60 * 86400e3 // longer histories are drawn in wider buckets
+const OUTCOMES = ['completed', 'incomplete', 'failed', 'running']
 
-function ListRow({ onClick, left, title, sub, side }) {
+function ListRow({ onClick, lead, wideLead, title, sub, side }) {
   return (
-    <button className="list-row" onClick={onClick}>
-      {left && <span className="lr-left">{left}</span>}
-      <span className="lr-main">
-        <div className="lr-title">{title}</div>
-        {sub && <div className="lr-sub">{sub}</div>}
+    <button className={`list-row${wideLead ? ' wide-lead' : ''}`} onClick={onClick}>
+      <span>{lead}</span>
+      <span>
+        <span className="lr-title">{title}</span>
+        {sub && <span className="lr-sub">{sub}</span>}
       </span>
-      {side && <span className="lr-side">{side}</span>}
+      <span className="lr-side">{side}</span>
     </button>
   )
 }
+
+const viewAll = (page, label = 'View all') => <a className="panel-link" href={`#/${page}`}>{label}</a>
 
 // The security operations overview. Every figure is counted from backend
 // responses; nothing is estimated.
@@ -38,154 +40,214 @@ export default function OverviewPage() {
   const { activeLab, labDetail, backend, attention, refreshLabDetail } = usePlatform()
   const now = useNow(30000)
   const data = useApi(async () => {
-    const [runs, alerts, incidents, responseAudit] = await Promise.all([
+    const [runs, alerts, incidents, responseAudit, targets] = await Promise.all([
       loadRuns(),
       api.listAlerts(),
       api.listIncidents(),
       api.listAudit({ object_type: 'response_action', limit: 12 }),
+      api.listTargets(),
     ])
-    return { runs, alerts, incidents, responseAudit }
+    // The newest telemetry is the newest run's: events are collected per run.
+    const latest = runs[0] ? await loadEvents({ runId: runs[0].id }).catch(() => null) : null
+    return { runs, alerts, incidents, responseAudit, targets, latestEvents: latest?.events ?? [] }
   }, [])
 
   const d = data.data
   const stats = useMemo(() => {
     if (!d) return null
     const alertsByIncident = groupBy(d.alerts, (a) => a.incident_id)
-    const incidents = d.incidents.map((i) => ({ ...i, severity: highestSeverity(alertsByIncident[i.id] || []) }))
+    const incidents = d.incidents
+      .map((i) => ({ ...i, alerts: alertsByIncident[i.id] || [], severity: highestSeverity(alertsByIncident[i.id] || []) }))
+      .sort((a, b) => time(b.created_at) - time(a.created_at))
     const open = incidents.filter((i) => i.status === 'open')
     return {
       incidents,
       open,
-      highOpen: open.filter((i) => ['critical', 'high'].includes(i.severity)).length,
-      highAll: incidents.filter((i) => ['critical', 'high'].includes(i.severity)).length,
-      activeRuns: d.runs.filter((r) => !TERMINAL_RUN.includes(r.status)).length,
+      activeAlerts: open.reduce((sum, i) => sum + i.alerts.length, 0),
+      outcomes: countBy(d.runs, (r) => runOutcome(r) ?? 'running'),
       bySeverity: countBy(d.alerts, (a) => a.severity),
     }
   }, [d])
 
-  const buckets = useMemo(() => (d ? timeBuckets(d.runs, (r) => r.started_at, (r) => r.status, 30) : []), [d])
-  const presentRunSeries = RUN_SERIES.filter((s) => buckets.some((b) => b.values[s]))
-  const span = d?.runs.length ? `${fmt(d.runs[d.runs.length - 1].started_at)} → ${fmt(d.runs[0].started_at)}` : undefined
+  const buckets = useMemo(() => {
+    if (!d?.runs.length) return []
+    const span = time(d.runs[0].started_at) - time(d.runs[d.runs.length - 1].started_at)
+    const bucketed = span > MAX_DAILY ? timeBuckets : dayBuckets
+    return bucketed(d.runs, (r) => r.started_at, (r) => runOutcome(r) ?? 'running')
+  }, [d])
+  const series = OUTCOMES.filter((s) => buckets.some((b) => b.values[s]))
 
-  function refresh() {
-    data.reload()
-    refreshLabDetail()
-  }
+  const health = labHealth(activeLab, labDetail)
+  const metrics = [
+    {
+      label: 'Lab health', text: true, tone: ['ok', 'warn', 'crit'].includes(health.tone) ? health.tone : undefined,
+      value: activeLab ? humanize(health.label) : 'no lab',
+      sub: activeLab ? activeLab.name : 'Create a lab to begin',
+      onClick: () => navigate('labs'),
+    },
+    ...runMetrics(stats, d),
+    { label: 'Pending approvals', value: attention.loaded ? attention.pending.length : '…', tone: attention.pending.length ? 'warn' : undefined, sub: 'response actions', onClick: () => navigate('responses') },
+  ]
+
+  // Open incidents first, then the newest.
+  const incidentRows = stats ? [...stats.open, ...stats.incidents.filter((i) => i.status !== 'open')].slice(0, 6) : []
 
   return (
     <>
       <PageHeader
-        title="Security Overview"
-        subtitle={activeLab ? `Lab ${activeLab.name} · ${activeLab.environment} · target ${activeLab.target}` : 'No lab yet'}
-        actions={<button className="btn" onClick={refresh} disabled={data.refreshing}><RefreshCw size={14} className={data.refreshing ? 'spin' : ''} /> Refresh</button>}
+        title="Security overview"
+        subtitle={activeLab
+          ? `What was run, what was detected and what still needs a decision. Health is for lab ${activeLab.name}; the other figures cover every lab.`
+          : 'No lab yet. Create one to run the first scenario.'}
+        actions={<RefreshButton onClick={() => { data.reload(); refreshLabDetail() }} refreshing={data.refreshing} />}
       />
 
       <div className="stack">
-        <Panel title="Environment health" flush actions={<a className="btn btn-sm btn-ghost" href="#/labs">Manage lab →</a>}>
-          <HealthStatusPanel lab={activeLab} detail={labDetail} backend={backend} />
-        </Panel>
+        {data.error && !d ? <Panel><ErrorState message={data.error} onRetry={data.reload} /></Panel> : <MetricStrip items={metrics} />}
 
-        {data.error && !d && <Panel><ErrorState message={data.error} onRetry={data.reload} /></Panel>}
-
-        <div className="grid grid-6">
-          <MetricCard label="Experiment runs" icon={FlaskConical} value={d ? d.runs.length : '…'} sub="recorded in the audit log" onClick={() => navigate('runs')} />
-          <MetricCard label="Active runs" icon={Activity} value={stats ? stats.activeRuns : '…'} sub={labDetail?.active_run ? labDetail.active_run.scenario_id : 'none in progress'} accent={stats?.activeRuns ? 'info' : undefined} />
-          <MetricCard label="Total alerts" icon={ShieldAlert} value={d ? d.alerts.length : '…'} sub={stats ? `${stats.bySeverity.high || 0} high · ${stats.bySeverity.medium || 0} medium` : ''} onClick={() => navigate('alerts')} />
-          <MetricCard label="Open incidents" icon={Siren} value={stats ? stats.open.length : '…'} sub={stats ? `of ${stats.incidents.length} total` : ''} accent={stats?.open.length ? 'high' : undefined} onClick={() => navigate('incidents')} />
-          <MetricCard label="Critical / high incidents" icon={AlertTriangle} value={stats ? stats.highAll : '…'} sub={stats ? `${stats.highOpen} still open · by alert severity` : ''} accent={stats?.highOpen ? 'critical' : undefined} />
-          <MetricCard label="Pending approvals" icon={ShieldCheck} value={attention.loaded ? attention.pending.length : '…'} sub="response actions" accent={attention.pending.length ? 'high' : undefined} onClick={() => navigate('responses')} />
+        <div className="grid grid-main-side">
+          <Panel title="Experiment activity" meta={d?.runs.length ? (buckets[1] && buckets[1].start - buckets[0].start > 90000e3 ? 'Runs over time' : 'Runs per day') : undefined} actions={viewAll('runs', 'All runs')}>
+            {!d ? <SkeletonRows rows={4} /> : d.runs.length === 0 ? (
+              <EmptyState compact title="No runs yet" message="Run a scenario to see activity here." action={<a className="btn btn-sm" href="#/scenarios">Attack scenarios</a>} />
+            ) : (
+              <div className="stack">
+                <Legend items={series.map((s) => ({ label: humanize(s), colour: SERIES_COLOURS[s], value: stats.outcomes[s] }))} />
+                <StackedBarChart buckets={buckets} series={series} height={300} unit="runs" />
+              </div>
+            )}
+          </Panel>
+          <Panel title="Environment health" flush actions={viewAll('labs', 'Manage lab')}>
+            <HealthStatusPanel lab={activeLab} detail={labDetail} backend={backend} />
+          </Panel>
         </div>
 
         <div className="grid grid-main-side">
-          <Panel title="Experiment activity" icon={Gauge} meta={span}>
-            {!d ? <SkeletonRows rows={4} /> : d.runs.length === 0 ? (
-              <EmptyState compact title="No runs yet" message="Run a scenario to see activity here." />
-            ) : (
-              <>
-                <StackedBarChart buckets={buckets} series={presentRunSeries} height={170} />
-                <Legend items={presentRunSeries.map((s) => ({ label: humanize(s), colour: SERIES_COLOURS[s] }))} />
-              </>
-            )}
+          <Panel title="Incidents" meta="Open first" flush actions={viewAll('incidents')}>
+            <DataTable
+              loading={!d}
+              rows={incidentRows}
+              rowKey={(i) => i.id}
+              onRowClick={(i) => navigate('incidents', i.id)}
+              empty={<EmptyState compact title="No incidents yet" message="An incident opens when a detection rule raises an alert." />}
+              columns={[
+                { key: 'title', header: 'Incident', wrap: true, render: (i) => <span className="cell-title">{i.title}</span> },
+                { key: 'status', header: 'Status', render: (i) => <StatusBadge tone={i.status === 'open' ? 'warn' : 'neutral'}>{i.status}</StatusBadge> },
+                { key: 'risk', header: 'Incident risk', render: (i) => <RiskCell value={i.risk_score} level={i.risk_level} /> },
+                { key: 'severity', header: 'Highest alert', render: (i) => (i.severity ? <SeverityBadge severity={i.severity} /> : <span className="dim">—</span>) },
+                { key: 'created_at', header: 'Opened', render: (i) => <span className="cell-time" title={fmt(i.created_at)}>{fmtAgo(i.created_at, now)}</span> },
+              ]}
+            />
           </Panel>
-          <Panel title="Alert severity distribution">
+          <Panel title="Alerts by severity" actions={viewAll('alerts', 'All alerts')}>
             {!d ? <SkeletonRows rows={4} /> : d.alerts.length === 0 ? <EmptyState compact title="No alerts yet" /> : (
-              <div className="row" style={{ gap: 20, flexWrap: 'nowrap', alignItems: 'center' }}>
-                <Donut
-                  sublabel="alerts"
-                  segments={SEVERITIES.filter((s) => stats.bySeverity[s]).map((s) => ({ label: s, value: stats.bySeverity[s], colour: SERIES_COLOURS[s] }))}
-                />
-                <div className="stack-sm" style={{ flex: 1 }}>
-                  {SEVERITIES.filter((s) => stats.bySeverity[s]).map((s) => (
-                    <div key={s} className="row-between">
-                      <SeverityBadge severity={s} />
-                      <span className="strong">{stats.bySeverity[s]} <span className="dim small">{Math.round((stats.bySeverity[s] / d.alerts.length) * 100)}%</span></span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <HBarList
+                total={d.alerts.length}
+                items={SEVERITIES.filter((s) => s !== 'info' || stats.bySeverity[s]).map((s) => ({
+                  key: s, label: <SeverityBadge severity={s} />, value: stats.bySeverity[s] || 0, colour: SERIES_COLOURS[s],
+                }))}
+              />
             )}
           </Panel>
         </div>
 
         <div className="grid grid-2">
-          <Panel title="Recent incidents" icon={Siren} flush actions={<a className="btn btn-sm btn-ghost" href="#/incidents">View all</a>}>
-            {!stats ? <SkeletonRows /> : stats.incidents.length === 0 ? <EmptyState compact title="No incidents" /> : (
-              [...stats.incidents].sort((a, b) => time(b.created_at) - time(a.created_at)).slice(0, 6).map((i) => (
-                <ListRow
-                  key={i.id}
-                  onClick={() => navigate('incidents', i.id)}
-                  left={i.severity ? <SeverityBadge severity={i.severity} /> : <span className="badge tone-neutral">—</span>}
-                  title={i.title}
-                  sub={`${i.status} · risk ${i.risk_score ?? 'not scored'}`}
-                  side={fmtAgo(i.created_at, now)}
-                />
-              ))
-            )}
+          <Panel title="Recent runs" flush actions={viewAll('runs')}>
+            {!d ? <SkeletonRows /> : d.runs.length === 0 ? <EmptyState compact title="No runs yet" /> : d.runs.slice(0, 5).map((r) => (
+              <ListRow
+                key={r.id}
+                wideLead
+                onClick={() => navigate('runs', r.id)}
+                lead={<StatusBadge tone={runStatusTone(r.status)}>{r.status}</StatusBadge>}
+                title={r.scenario_id}
+                sub={`${r.alerts.length ? `${r.alerts.length} alert${r.alerts.length === 1 ? '' : 's'}` : 'No alerts'}, run ${shortId(r.id)}`}
+                side={fmtAgo(r.started_at, now)}
+              />
+            ))}
           </Panel>
-          <Panel title="Latest experiment executions" icon={FlaskConical} flush actions={<a className="btn btn-sm btn-ghost" href="#/runs">View all</a>}>
-            {!d ? <SkeletonRows /> : d.runs.length === 0 ? <EmptyState compact title="No runs yet" action={<a className="btn btn-sm" href="#/scenarios">Run a scenario</a>} /> : (
-              d.runs.slice(0, 6).map((r) => (
-                <ListRow
-                  key={r.id}
-                  onClick={() => navigate('runs', r.id)}
-                  left={<StatusBadge tone={runStatusTone(r.status)}>{r.status}</StatusBadge>}
-                  title={r.scenario_id}
-                  sub={`${shortId(r.id)} · ${r.alerts.length} alert${r.alerts.length === 1 ? '' : 's'}`}
-                  side={fmtAgo(r.started_at, now)}
-                />
-              ))
-            )}
-          </Panel>
-          <Panel title="Recent alerts" icon={ShieldAlert} flush actions={<a className="btn btn-sm btn-ghost" href="#/alerts">View all</a>}>
-            {!d ? <SkeletonRows /> : d.alerts.length === 0 ? <EmptyState compact title="No alerts" /> : (
-              [...d.alerts].sort((a, b) => time(b.created_at) - time(a.created_at)).slice(0, 6).map((a) => (
+          <Panel title="Recent alerts" flush actions={viewAll('alerts')}>
+            {!d ? <SkeletonRows /> : d.alerts.length === 0 ? <EmptyState compact title="No alerts yet" /> : (
+              [...d.alerts].sort((a, b) => time(b.created_at) - time(a.created_at)).slice(0, 5).map((a) => (
                 <ListRow
                   key={a.id}
                   onClick={() => navigate('alerts', a.id)}
-                  left={<SeverityBadge severity={a.severity} />}
+                  lead={<SeverityBadge severity={a.severity} />}
                   title={a.title}
-                  sub={`${a.rule_id} · ${a.event_count} events`}
+                  sub={`${a.rule_id}, ${a.event_count} event${a.event_count === 1 ? '' : 's'}`}
                   side={fmtAgo(a.created_at, now)}
                 />
               ))
             )}
           </Panel>
-          <Panel title="Recent defensive actions" icon={ShieldCheck} flush actions={<a className="btn btn-sm btn-ghost" href="#/responses">Response Center</a>}>
-            {!d ? <SkeletonRows /> : d.responseAudit.length === 0 ? <EmptyState compact title="No response activity" /> : (
-              d.responseAudit.slice(0, 6).map((row) => (
+          <Panel title="Latest security events" meta={d?.runs[0] ? `From run ${shortId(d.runs[0].id)}` : undefined} flush actions={viewAll('events', 'Event explorer')}>
+            {!d ? <SkeletonRows /> : d.latestEvents.length === 0 ? <EmptyState compact title="No events from the latest run" /> : (
+              d.latestEvents.slice(-5).reverse().map((e) => (
+                <ListRow
+                  key={e.event_id}
+                  onClick={() => navigate('runs', e.run_id)}
+                  lead={<SeverityBadge severity={e.severity} />}
+                  title={e.message}
+                  sub={`${humanize(e.event_type)}, from ${e.source}`}
+                  side={fmtAgo(e.timestamp, now)}
+                />
+              ))
+            )}
+          </Panel>
+          <Panel title="Response activity" flush actions={viewAll('responses', 'Response Center')}>
+            {!d ? <SkeletonRows /> : d.responseAudit.length === 0 ? <EmptyState compact title="No response activity yet" /> : (
+              d.responseAudit.slice(0, 5).map((row) => (
                 <ListRow
                   key={row.id}
+                  wideLead
                   onClick={() => navigate('responses')}
-                  left={<code>{row.action.replace('response.', '')}</code>}
-                  title={auditDetail(row) || row.action}
-                  sub={`response ${shortId(row.object_id)} · ${row.actor}`}
+                  lead={<span className="cap">{humanize(row.action.replace('response.', ''))}</span>}
+                  title={<span className="cap">{auditDetail(row) || humanize(row.action)}</span>}
+                  sub={`Response ${shortId(row.object_id)}, by ${row.actor}`}
                   side={fmtAgo(row.timestamp, now)}
                 />
               ))
             )}
           </Panel>
         </div>
+
+        <Panel title="Registered targets" meta="Applications that run outside the lab" flush actions={viewAll('targets', 'Target Management')}>
+          <DataTable
+            loading={!d}
+            rows={d?.targets ?? []}
+            rowKey={(t) => t.id}
+            onRowClick={() => navigate('targets')}
+            empty={<EmptyState compact title="No registered targets" message="Scenarios run against the local Docker lab." />}
+            columns={[
+              { key: 'name', header: 'Target', render: (t) => <span className="cell-title">{t.name}</span> },
+              { key: 'url', header: 'URL', render: (t) => <span className="mono">{t.base_url}</span> },
+              {
+                key: 'health', header: 'Last health check', render: (t) => (
+                  <span className="row nowrap-row">
+                    <StatusBadge tone={t.health_status === 'healthy' ? 'ok' : t.health_status ? 'crit' : 'neutral'}>{t.health_status ?? 'not checked'}</StatusBadge>
+                    {t.last_health_at && <span className="cell-sub">{fmtAgo(t.last_health_at, now)}</span>}
+                  </span>
+                ),
+              },
+              { key: 'connection', header: 'Connection', render: (t) => <StatusBadge tone={t.status === 'verified' ? 'ok' : 'neutral'}>{t.status === 'verified' ? 'verified' : 'not verified'}</StatusBadge> },
+              { key: 'auth', header: 'Authorization', render: (t) => <StatusBadge tone={t.active_authorization ? 'ok' : 'neutral'}>{t.active_authorization ? 'active' : 'none active'}</StatusBadge> },
+            ]}
+          />
+        </Panel>
       </div>
     </>
   )
+}
+
+function runMetrics(stats, d) {
+  const links = { runs: () => navigate('runs'), alerts: () => navigate('alerts'), incidents: () => navigate('incidents') }
+  if (!stats) {
+    return ['Experiment runs', 'Successful', 'Failed or incomplete', 'Active alerts', 'Open incidents'].map((label) => ({ label, value: '…' }))
+  }
+  const { completed = 0, failed = 0, incomplete = 0, running = 0 } = stats.outcomes
+  return [
+    { label: 'Experiment runs', value: d.runs.length, sub: running ? `${running} in progress` : 'none in progress', onClick: links.runs },
+    { label: 'Successful', value: completed, sub: d.runs.length ? `${Math.round((completed / d.runs.length) * 100)}% of all runs` : undefined },
+    { label: 'Failed or incomplete', value: failed + incomplete, sub: `${failed} failed, ${incomplete} incomplete` },
+    { label: 'Active alerts', value: stats.activeAlerts, sub: `on open incidents, of ${d.alerts.length}`, onClick: links.alerts },
+    { label: 'Open incidents', value: stats.open.length, tone: stats.open.length ? 'warn' : undefined, sub: `of ${stats.incidents.length} in total`, onClick: links.incidents },
+  ]
 }

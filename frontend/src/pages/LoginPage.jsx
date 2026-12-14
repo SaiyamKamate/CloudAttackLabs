@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { LogIn, Shield } from 'lucide-react'
-import { Callout } from '../components/ui/Layout.jsx'
+import { Callout, Field } from '../components/ui/Layout.jsx'
+import { ThemeMenu } from '../components/ui/ThemeSwitcher.jsx'
+import Brand from '../components/ui/Brand.jsx'
 
 // The only page shown without a session.
 export default function LoginPage({ onLogin, notice }) {
@@ -24,30 +25,37 @@ export default function LoginPage({ onLogin, notice }) {
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
-      <section className="panel" style={{ width: '100%', maxWidth: 380 }}>
-        <div className="panel-header">
-          <h2><Shield size={14} className="muted" />CloudAttackLab</h2>
-        </div>
-        <form className="panel-body stack-sm" onSubmit={submit}>
-          {notice && !error && <Callout tone="info">{notice}</Callout>}
-          {error && <Callout tone="crit">{error}</Callout>}
-          <label className="stack-sm" style={{ gap: 4 }}>
-            <span className="small" style={{ fontWeight: 600 }}>Username</span>
-            <input className="input" autoFocus autoComplete="username" required value={username}
-              onChange={(e) => setUsername(e.target.value)} />
-          </label>
-          <label className="stack-sm" style={{ gap: 4 }}>
-            <span className="small" style={{ fontWeight: 600 }}>Password</span>
-            <input className="input" type="password" autoComplete="current-password" required value={password}
-              onChange={(e) => setPassword(e.target.value)} />
-          </label>
-          <button className="btn btn-primary" type="submit" disabled={busy}><LogIn size={14} /> {busy ? 'Logging in…' : 'Log in'}</button>
-          <span className="small muted">
-            The first admin is CAL_ADMIN_USERNAME / CAL_ADMIN_PASSWORD from your .env (scripts/setup.sh creates them).
-          </span>
-        </form>
-      </section>
+    <div className="login">
+      <header className="login-bar">
+        <span className="login-brand"><Brand /></span>
+        <ThemeMenu />
+      </header>
+      <main className="login-main">
+        <section className="login-card">
+          <h1>Log in</h1>
+          <p className="muted" style={{ margin: 0 }}>Cloud attack simulation, detection and response lab.</p>
+          <form onSubmit={submit}>
+            {notice && !error && <Callout tone="info">{notice}</Callout>}
+            {error && <div role="alert"><Callout tone="crit">{error}</Callout></div>}
+            <Field label="Username">
+              <input className="input" autoFocus autoComplete="username" required value={username}
+                onChange={(e) => setUsername(e.target.value)} />
+            </Field>
+            <Field label="Password">
+              <input className="input" type="password" autoComplete="current-password" required value={password}
+                onChange={(e) => setPassword(e.target.value)} />
+            </Field>
+            <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
+            <details className="details">
+              <summary>First time here?</summary>
+              <div className="small muted">
+                The first admin is <code>CAL_ADMIN_USERNAME</code> and <code>CAL_ADMIN_PASSWORD</code> from your <code>.env</code>;
+                scripts/setup.sh creates them. An admin adds other users in Settings.
+              </div>
+            </details>
+          </form>
+        </section>
+      </main>
     </div>
   )
 }

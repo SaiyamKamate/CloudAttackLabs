@@ -4,7 +4,7 @@ import { fmtTime, shortId } from '../../lib/format.js'
 import { href } from '../../lib/router.js'
 import Drawer from '../ui/Drawer.jsx'
 import { JsonBlock, KeyValue, SectionTitle } from '../ui/Layout.jsx'
-import { SeverityBadge } from '../ui/Badges.jsx'
+import { SeverityBadge, Tag } from '../ui/Badges.jsx'
 import { ErrorState, LoadingState } from '../ui/States.jsx'
 
 // One normalized event and its raw record (GET /events/{id}).
@@ -20,8 +20,8 @@ export default function EventDetailDrawer({ eventId, onClose }) {
         <div className="stack">
           <div className="row">
             <SeverityBadge severity={e.severity} />
-            <span className="badge tone-neutral">{e.source}</span>
-            <span className="badge tone-neutral mono-badge">{e.event_type}</span>
+            <Tag>{e.source}</Tag>
+            <Tag mono>{e.event_type}</Tag>
           </div>
           <div>{e.message}</div>
           <KeyValue rows={[

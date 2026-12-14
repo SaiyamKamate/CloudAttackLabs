@@ -1,53 +1,80 @@
+import { useState } from 'react'
 import { SERIES_COLOURS } from '../../lib/colours.js'
+import { useWidth } from '../../lib/hooks.js'
 
 // Small SVG/CSS charts. They only draw the numbers they are given; every
 // caller computes those numbers from backend responses.
 
-// Stacked vertical bars. buckets: [{ label, values: { series: count } }]
-export function StackedBarChart({ buckets, series, height = 160 }) {
-  const width = 640
-  const pad = { top: 8, right: 8, bottom: 22, left: 28 }
+const words = (series) => series.replaceAll('_', ' ')
+
+// Stacked vertical bars with a tooltip per bar. buckets: [{ label, values: { series: count } }]
+export function StackedBarChart({ buckets, series, height = 180, unit = 'items' }) {
+  const [boxRef, width] = useWidth()
+  const [hover, setHover] = useState(null)
+  const pad = { top: 8, right: 4, bottom: 24, left: 32 }
   const innerW = width - pad.left - pad.right
   const innerH = height - pad.top - pad.bottom
   const totals = buckets.map((b) => series.reduce((sum, s) => sum + (b.values[s] || 0), 0))
-  const max = Math.max(1, ...totals)
+  const max = Math.max(2, ...totals)
+  const top = max % 2 ? max + 1 : max // keeps the middle gridline a whole number
   const step = innerW / Math.max(1, buckets.length)
-  const barW = Math.max(3, Math.min(28, step * 0.7))
-  const ticks = [0, Math.ceil(max / 2), max]
-  const labelEvery = Math.ceil(buckets.length / 10)
+  const barW = Math.max(3, Math.min(24, step * 0.7))
+  // As many labels as fit: dates with times are about 90px, clock times 50px.
+  const labelW = (buckets[0]?.label.length ?? 0) > 8 ? 110 : 60
+  const labelEvery = Math.max(1, Math.ceil(labelW / step))
+  const base = pad.top + innerH
+  const active = hover !== null ? buckets[hover] : null
+  const tipX = hover !== null ? pad.left + (hover + 0.5) * step : 0
 
   return (
-    <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img">
-      {ticks.map((t) => {
-        const y = pad.top + innerH - (t / max) * innerH
-        return (
-          <g key={t}>
-            <line className="gridline" x1={pad.left} x2={width - pad.right} y1={y} y2={y} />
-            <text x={pad.left - 6} y={y + 3} textAnchor="end">{t}</text>
-          </g>
-        )
-      })}
-      {buckets.map((bucket, i) => {
-        let y = pad.top + innerH
-        const x = pad.left + i * step + (step - barW) / 2
-        return (
-          <g key={bucket.label + i}>
-            <title>{`${bucket.label}: ${series.map((s) => `${bucket.values[s] || 0} ${s.replace('_', ' ')}`).join(', ')}`}</title>
-            {series.map((s) => {
-              const value = bucket.values[s] || 0
-              if (!value) return null
-              const h = (value / max) * innerH
-              y -= h
-              return <rect key={s} x={x} y={y} width={barW} height={Math.max(1, h - 1)} fill={SERIES_COLOURS[s] || 'var(--accent)'} rx="1" />
-            })}
-            {i % labelEvery === 0 && (
-              <text x={x + barW / 2} y={height - 6} textAnchor="middle">{bucket.label}</text>
-            )}
-          </g>
-        )
-      })}
-      <line className="axis" x1={pad.left} x2={width - pad.right} y1={pad.top + innerH} y2={pad.top + innerH} />
-    </svg>
+    <div className="chart-box" ref={boxRef} onMouseLeave={() => setHover(null)}>
+      <svg className="chart" width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img"
+        aria-label={`${totals.reduce((a, b) => a + b, 0)} ${unit} over time by ${series.map(words).join(', ')}`}>
+        {buckets.map((bucket, i) => (
+          <rect key={bucket.start ?? i} className={`hit${hover === i ? ' on' : ''}`} x={pad.left + i * step} y={pad.top}
+            width={step} height={innerH} onMouseEnter={() => setHover(i)} />
+        ))}
+        {[top / 2, top].map((t) => {
+          const y = base - (t / top) * innerH
+          return (
+            <g key={t} pointerEvents="none">
+              <line className="gridline" x1={pad.left} x2={width - pad.right} y1={y} y2={y} />
+              <text x={pad.left - 8} y={y + 4} textAnchor="end">{t}</text>
+            </g>
+          )
+        })}
+        <text x={pad.left - 8} y={base + 4} textAnchor="end">0</text>
+        {buckets.map((bucket, i) => {
+          let y = base
+          const x = pad.left + i * step + (step - barW) / 2
+          const showLabel = i % labelEvery === 0 && pad.left + i * step + labelW - 20 < width
+          return (
+            <g key={bucket.start ?? i} pointerEvents="none">
+              {series.map((s) => {
+                const value = bucket.values[s] || 0
+                if (!value) return null
+                const h = (value / top) * innerH
+                y -= h
+                return <rect key={s} x={x} y={y} width={barW} height={Math.max(2, h - 2)} fill={SERIES_COLOURS[s] || 'var(--accent)'} rx="1" />
+              })}
+              {showLabel && <text x={pad.left + i * step} y={height - 6}>{bucket.label}</text>}
+            </g>
+          )
+        })}
+        <line className="axis" x1={pad.left} x2={width - pad.right} y1={base} y2={base} />
+      </svg>
+      {active && totals[hover] > 0 && (
+        <div className="chart-tip" style={tipX < width / 2 ? { left: tipX + step / 2 + 6 } : { right: width - tipX + step / 2 + 6 }}>
+          <div className="chart-tip-title">{active.label}</div>
+          {series.filter((s) => active.values[s]).map((s) => (
+            <div key={s} className="chart-tip-row">
+              <span className="legend-item"><span className="legend-swatch" style={{ background: SERIES_COLOURS[s] }} /><span className="cap">{words(s)}</span></span>
+              <b>{active.values[s]}</b>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -57,27 +84,29 @@ export function Legend({ items }) {
       {items.map((item) => (
         <span key={item.label} className="legend-item">
           <span className="legend-swatch" style={{ background: item.colour }} />
-          {item.label}{item.value !== undefined && <span className="dim">{item.value}</span>}
+          <span className="cap">{item.label}</span>
+          {item.value !== undefined && <span className="num-text strong">{item.value}</span>}
         </span>
       ))}
     </div>
   )
 }
 
-// Horizontal bars. items: [{ label, value, colour }]
+// Horizontal bars, each labelled with its value. items: [{ key, label, value, colour, title }];
+// `label` may be an element. With `total`, the share of it is shown too.
 export function HBarList({ items, total }) {
   const max = Math.max(1, ...items.map((i) => i.value))
   return (
-    <div>
+    <div className="hbars">
       {items.map((item) => (
-        <div className="hbar" key={item.label}>
-          <span className="hbar-label" title={item.label}>{item.label}</span>
+        <div className="hbar" key={item.key ?? item.label}>
+          <span className="hbar-label" title={item.title}>{item.label}</span>
           <span className="hbar-track">
-            <span className="hbar-fill" style={{ display: 'block', width: `${(item.value / max) * 100}%`, background: item.colour || 'var(--accent)' }} />
+            <span className="hbar-fill" style={{ width: `${(item.value / max) * 100}%`, background: item.colour || 'var(--accent)' }} />
           </span>
           <span className="hbar-value">
             {item.value}
-            {total ? <span className="dim small"> {Math.round((item.value / total) * 100)}%</span> : null}
+            {total ? <span className="dim small"> · {Math.round((item.value / total) * 100)}%</span> : null}
           </span>
         </div>
       ))}
@@ -85,38 +114,23 @@ export function HBarList({ items, total }) {
   )
 }
 
-// A ring split into segments. segments: [{ label, value, colour }]
-export function Donut({ segments, size = 120, label, sublabel }) {
-  const total = segments.reduce((sum, s) => sum + s.value, 0)
-  const r = size / 2 - 9
-  const c = 2 * Math.PI * r
-  let offset = 0
+// One horizontal bar per row, split by series as parts of that row's own total.
+// rows: [{ key, label, total, values: { series: count } }]
+export function SplitBarList({ rows, series }) {
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img">
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface-sunken)" strokeWidth="12" />
-      {total > 0 && segments.map((segment) => {
-        const length = (segment.value / total) * c
-        const element = (
-          <circle
-            key={segment.label}
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            fill="none"
-            stroke={segment.colour}
-            strokeWidth="12"
-            strokeDasharray={`${Math.max(0, length - 1.5)} ${c}`}
-            strokeDashoffset={-offset}
-            transform={`rotate(-90 ${size / 2} ${size / 2})`}
-          >
-            <title>{`${segment.label}: ${segment.value}`}</title>
-          </circle>
-        )
-        offset += length
-        return element
-      })}
-      <text x="50%" y="48%" textAnchor="middle" fill="var(--text-strong)" fontSize="20" fontWeight="600">{label ?? total}</text>
-      {sublabel && <text x="50%" y="63%" textAnchor="middle" fill="var(--text-dim)" fontSize="10">{sublabel}</text>}
-    </svg>
+    <div className="hbars">
+      {rows.map((row) => (
+        <div className="hbar" key={row.key}>
+          <span className="hbar-label" title={row.label}>{row.label}</span>
+          <span className="hbar-track">
+            {series.filter((s) => row.values[s]).map((s) => (
+              <span key={s} className="hbar-fill" title={`${words(s)}: ${row.values[s]}`}
+                style={{ flex: row.values[s], background: SERIES_COLOURS[s] }} />
+            ))}
+          </span>
+          <span className="hbar-value">{row.total}</span>
+        </div>
+      ))}
+    </div>
   )
 }

@@ -1,72 +1,55 @@
-import { Activity, Boxes, Database, Eye, Globe, Server, ShoppingCart } from 'lucide-react'
-import { StatusIndicator } from '../ui/Badges.jsx'
+import { StatusBadge } from '../ui/Badges.jsx'
 import { containerTone, falcoState, isUnusedFalco, labStatusTone, targetHealthState, telemetryState } from '../../lib/describe.js'
 import { backendLabel, backendTone } from '../../lib/nav.js'
-import { humanize } from '../../lib/format.js'
 
-function Tile({ icon: Icon, label, tone, value, detail }) {
-  return (
-    <div className="health-tile">
-      <div className="ht-label"><Icon size={12} />{label}</div>
-      <div className="ht-value"><StatusIndicator tone={tone} label={value} /></div>
-      <div className="ht-detail" title={typeof detail === 'string' ? detail : undefined}>{detail}</div>
-    </div>
-  )
-}
-
-// One tile per health signal the backend reports for a lab. Every value comes
-// from GET /labs/{id} (and GET /health for the backend tile).
-export default function HealthStatusPanel({ lab, detail, backend }) {
+// One line per health signal the backend reports for a lab. Every value comes
+// from GET /labs/{id} (and GET /health for the backend). `columns` lays the
+// lines out side by side for a full-width panel.
+export default function HealthStatusPanel({ lab, detail, backend, columns = false }) {
   const allContainers = detail?.containers ?? []
   const containers = allContainers.filter((c) => !isUnusedFalco(c, detail?.falco))
   const skipped = allContainers.length - containers.length
-  const healthyContainers = containers.filter((c) => containerTone(c) === 'ok').length
+  const healthy = containers.filter((c) => containerTone(c) === 'ok').length
   const target = targetHealthState(detail?.target_health)
   const falco = falcoState(detail?.falco)
   const external = lab?.environment === 'external'
-  // A registered target's telemetry is its signed event feed, whatever TELEMETRY_SOURCE says.
-  const telemetry = external
-    ? { tone: 'ok', label: 'integration feed', detail: 'The target\u2019s signed security-event feed (checked in Target Management)' }
-    : telemetryState(detail?.telemetry)
+  const telemetry = telemetryState(detail?.telemetry, external)
   const status = detail?.status ?? lab?.status
+  const unknown = { tone: 'neutral', label: 'no data', detail: '' }
+
+  const rows = [
+    backend && { name: 'Backend API', tone: backendTone(backend.state), label: backend.state, detail: backend.error || backendLabel(backend.state) },
+    lab
+      ? { name: 'Lab', tone: labStatusTone(status), label: status, detail: detail?.status_detail || `${lab.name}, ${lab.environment}` }
+      : { name: 'Lab', tone: 'neutral', label: 'no lab', detail: 'Create a lab to begin' },
+    { name: 'ShopCloud', ...(detail ? target : unknown) },
+    !external && {
+      name: 'Containers',
+      tone: !containers.length ? 'neutral' : healthy === containers.length ? 'ok' : 'warn',
+      label: detail ? `${healthy} of ${containers.length} up` : 'no data',
+      detail: containers.length ? `${containers.map((c) => c.service).join(', ')}${skipped ? '; falco not used' : ''}` : detail ? 'No containers' : '',
+    },
+    { name: 'Falco', ...(detail ? falco : unknown) },
+    { name: 'Telemetry source', ...(detail ? telemetry : unknown) },
+    detail?.target_url && {
+      name: 'Target URL',
+      tone: detail.target_url.allowed ? 'ok' : 'crit',
+      label: detail.target_url.allowed ? 'allowed' : 'refused',
+      detail: detail.target_url.url,
+    },
+  ].filter(Boolean)
 
   return (
-    <div className="health-grid">
-      {backend && (
-        <Tile
-          icon={Database}
-          label="Backend API"
-          tone={backendTone(backend.state)}
-          value={backend.state}
-          detail={backend.error || backendLabel(backend.state)}
-        />
-      )}
-      <Tile
-        icon={Server}
-        label="Lab"
-        tone={lab ? labStatusTone(status) : 'neutral'}
-        value={lab ? humanize(status) : 'no lab'}
-        detail={lab ? (detail?.status_detail || `${lab.name} · ${lab.environment}`) : 'Create a lab to begin'}
-      />
-      <Tile icon={ShoppingCart} label="ShopCloud" tone={detail ? target.tone : 'neutral'} value={detail ? target.label : '—'} detail={detail ? target.detail : 'No data'} />
-      <Tile
-        icon={Boxes}
-        label="Containers"
-        tone={!detail ? 'neutral' : containers.length === 0 ? 'neutral' : healthyContainers === containers.length ? 'ok' : 'warn'}
-        value={detail ? `${healthyContainers}/${containers.length} up` : '—'}
-        detail={detail ? (containers.length ? `${containers.map((c) => c.service).join(', ')}${skipped ? ' · falco not used' : ''}` : 'No containers') : 'No data'}
-      />
-      <Tile icon={Eye} label="Falco" tone={detail ? falco.tone : 'neutral'} value={detail ? falco.label : '—'} detail={detail ? falco.detail : 'No data'} />
-      <Tile icon={Activity} label="Telemetry source" tone={detail ? telemetry.tone : 'neutral'} value={detail ? telemetry.label : '—'} detail={detail ? telemetry.detail : 'No data'} />
-      {detail?.target_url && (
-        <Tile
-          icon={Globe}
-          label="Target URL"
-          tone={detail.target_url.allowed ? 'ok' : 'crit'}
-          value={detail.target_url.allowed ? 'allowed' : 'refused'}
-          detail={detail.target_url.url}
-        />
-      )}
-    </div>
+    <ul className={`health-list${columns ? ' columns' : ''}`}>
+      {rows.map((row) => (
+        <li key={row.name}>
+          <span className="health-name">{row.name}</span>
+          <span>
+            <StatusBadge tone={row.tone}>{row.label}</StatusBadge>
+            {row.detail && <div className="health-detail">{row.detail}</div>}
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }

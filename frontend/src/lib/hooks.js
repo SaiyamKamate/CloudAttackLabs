@@ -71,3 +71,36 @@ export function useStoredState(key, initial) {
   }, [key, value])
   return [value, setValue]
 }
+
+// Close a popover on outside click, Escape or a page change. Returns the ref for its container.
+export function useDismiss(open, setOpen) {
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
+    const onNavigate = () => setOpen(false)
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('hashchange', onNavigate)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('hashchange', onNavigate)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open, setOpen])
+  return ref
+}
+
+// The rendered width of an element, so charts are drawn at 1:1 and text keeps its size.
+export function useWidth(initial = 640) {
+  const [width, setWidth] = useState(initial)
+  const observer = useRef(null)
+  const ref = useCallback((node) => {
+    observer.current?.disconnect()
+    if (!node) return
+    observer.current = new ResizeObserver(([entry]) => setWidth(Math.max(200, Math.round(entry.contentRect.width))))
+    observer.current.observe(node)
+  }, [])
+  return [ref, width]
+}

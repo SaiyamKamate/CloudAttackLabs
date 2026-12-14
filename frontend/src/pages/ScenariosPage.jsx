@@ -1,5 +1,4 @@
 import { useMemo } from 'react'
-import { Crosshair, FlaskConical, RefreshCw } from 'lucide-react'
 import { api } from '../api.js'
 import { usePlatform, useUI } from '../lib/context.js'
 import { useApi } from '../lib/hooks.js'
@@ -7,10 +6,11 @@ import { useAction } from '../lib/useAction.js'
 import { TERMINAL_RUN } from '../lib/data.js'
 import { readiness as computeReadiness } from '../lib/scenario.js'
 import { navigate } from '../lib/router.js'
-import { Callout, PageHeader, Panel } from '../components/ui/Layout.jsx'
+import { Callout, PageHeader, Panel, RefreshButton } from '../components/ui/Layout.jsx'
+import { StatusBadge } from '../components/ui/Badges.jsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/States.jsx'
 import Drawer from '../components/ui/Drawer.jsx'
-import ScenarioCard from '../components/domain/ScenarioCard.jsx'
+import ScenarioRow from '../components/domain/ScenarioRow.jsx'
 import ScenarioDetailPanel from '../components/domain/ScenarioDetailPanel.jsx'
 import RunExecutionPanel from '../components/domain/RunExecutionPanel.jsx'
 
@@ -94,11 +94,11 @@ export default function ScenariosPage({ selectedId }) {
     <>
       <PageHeader
         title="Attack Scenarios"
-        subtitle="Predefined, bounded test activity against the lab. Each scenario states what telemetry, detection and response it expects."
-        actions={<button className="btn" onClick={() => { scenarios.reload(); refreshLabDetail() }}><RefreshCw size={14} /> Refresh</button>}
+        subtitle="Predefined, bounded test activity against the active lab. Open a scenario to see what it does, what should detect it, and to run it."
+        actions={<RefreshButton onClick={() => { scenarios.reload(); refreshLabDetail() }} refreshing={scenarios.refreshing} />}
       />
 
-      <div className="grid grid-main-side">
+      <div className="grid grid-main-side grid-even-top">
         <div className="stack">
           {external && (
             <Callout tone="info" title={`Target: ${activeLab.target} (registered, runs outside CloudAttackLab)`}>
@@ -117,27 +117,22 @@ export default function ScenariosPage({ selectedId }) {
               </Callout>
             )
           )}
-          <Panel title="Scenario catalogue" icon={Crosshair} meta={attacks ? `${attacks.length}` : undefined}>
+          <Panel
+            title="Scenario catalogue"
+            meta={attacks?.length}
+            flush
+            actions={<span className="row small muted">Right now: <StatusBadge tone={baseAvailability.tone}>{baseAvailability.label}</StatusBadge></span>}
+          >
             {scenarios.loading && <LoadingState compact />}
             {scenarios.error && !scenarios.data && <ErrorState compact message={scenarios.error} onRetry={scenarios.reload} />}
             {attacks?.length === 0 && <EmptyState compact title="No scenarios" message="The backend found no valid scenario files." />}
-            {attacks?.length > 0 && (
-              <div className="grid grid-2">
-                {attacks.map((s) => (
-                  <ScenarioCard
-                    key={s.id}
-                    scenario={s}
-                    selected={s.id === selectedId}
-                    availability={baseAvailability}
-                    onOpen={() => navigate('scenarios', s.id)}
-                  />
-                ))}
-              </div>
-            )}
+            {attacks?.map((s) => (
+              <ScenarioRow key={s.id} scenario={s} selected={s.id === selectedId} onOpen={() => navigate('scenarios', s.id)} />
+            ))}
           </Panel>
         </div>
 
-        <Panel title="Current execution" icon={FlaskConical} meta={run ? (TERMINAL_RUN.includes(run.status) ? 'finished' : 'live') : undefined}>
+        <Panel title="Current execution" meta={run ? (TERMINAL_RUN.includes(run.status) ? 'Finished' : 'In progress') : undefined}>
           {run ? runPanel : (
             <EmptyState compact title="No run started in this session" message="Open a scenario and run it. Past runs are on the Experiment Runs page." action={<a className="btn btn-sm" href="#/runs">View experiment runs</a>} />
           )}
@@ -162,7 +157,7 @@ export default function ScenariosPage({ selectedId }) {
               onRun={runScenario}
             >
               {run && run.scenario_id === selected.id && (
-                <Panel title="Current execution" icon={FlaskConical}>{runPanel}</Panel>
+                <Panel title="Current execution">{runPanel}</Panel>
               )}
             </ScenarioDetailPanel>
           )}

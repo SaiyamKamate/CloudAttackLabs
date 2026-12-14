@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useRoute, href } from './lib/router.js'
 import { useStoredState } from './lib/hooks.js'
-import { PAGE_LABELS } from './lib/nav.js'
+import { PAGE_LABELS, PAGE_SECTIONS } from './lib/nav.js'
 import UIProvider from './components/ui/UIProvider.jsx'
 import PlatformProvider from './components/layout/PlatformProvider.jsx'
 import AuthProvider from './components/layout/AuthProvider.jsx'
@@ -57,7 +57,11 @@ function Shell() {
 
   const detailTitle = route.id && DETAIL_TITLES[page]
   const title = detailTitle || PAGE_LABELS[page]
-  const crumbs = detailTitle ? [{ label: PAGE_LABELS[page], href: href(page) }] : []
+  const crumbs = [
+    PAGE_SECTIONS[page] && { label: PAGE_SECTIONS[page] },
+    { label: PAGE_LABELS[page], href: href(page) },
+    detailTitle && { label: detailTitle },
+  ].filter(Boolean)
 
   useEffect(() => {
     document.title = `${title} · CloudAttackLab`
@@ -73,9 +77,11 @@ function Shell() {
       <AppSidebar page={page} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} onNavigate={() => setMobileNav(false)} />
       {mobileNav && <div className="backdrop mobile-only" style={{ zIndex: 54 }} onClick={() => setMobileNav(false)} />}
       <div className="main">
-        <TopNavigation title={title} crumbs={crumbs} onOpenMobileNav={() => setMobileNav(true)} />
+        <TopNavigation crumbs={crumbs} onOpenMobileNav={() => setMobileNav(true)} />
         <main className="workspace">
-          <Page key={page} selectedId={route.id} sidebarCollapsed={collapsed} setSidebarCollapsed={setCollapsed} />
+          <div className="page">
+            <Page key={page} selectedId={route.id} sidebarCollapsed={collapsed} setSidebarCollapsed={setCollapsed} />
+          </div>
         </main>
       </div>
     </div>

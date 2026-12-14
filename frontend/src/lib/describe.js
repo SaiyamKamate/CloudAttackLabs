@@ -240,7 +240,9 @@ export function falcoState(falco) {
 }
 
 // TELEMETRY_SOURCE as the backend reports it, with Loki's reachability.
-export function telemetryState(telemetry) {
+export function telemetryState(telemetry, external = false) {
+  // A registered target's telemetry is its signed event feed, whatever TELEMETRY_SOURCE says.
+  if (external) return { tone: 'ok', label: 'integration feed', detail: 'The target’s signed security-event feed (checked in Target Management)' }
   if (!telemetry) return { tone: 'neutral', label: 'unknown', detail: 'No data' }
   if (telemetry.source !== 'loki') return { tone: 'ok', label: telemetry.source, detail: `${telemetry.source} (the lab container's logs)` }
   if (telemetry.reachable) return { tone: 'ok', label: 'loki', detail: `Loki at ${telemetry.loki_url} (reachable)` }
@@ -252,6 +254,17 @@ export function targetHealthState(health) {
   if (health.healthy) return { tone: 'ok', label: 'healthy', detail: `HTTP ${health.status_code ?? 200}` }
   if (health.reachable) return { tone: 'warn', label: 'unhealthy', detail: `HTTP ${health.status_code}` }
   return { tone: 'crit', label: 'unreachable', detail: health.error ?? 'No answer' }
+}
+
+// One word for whether experiments can work in a lab: its own status, unless the
+// lab is up but the application in it does not answer properly.
+export function labHealth(lab, detail) {
+  const status = detail?.status ?? lab?.status
+  if (status === 'running' && detail?.target_health && !detail.target_health.healthy) {
+    const target = targetHealthState(detail.target_health)
+    return { tone: target.tone, label: target.label }
+  }
+  return { tone: labStatusTone(status), label: status }
 }
 
 export function labStatusTone(status) {
@@ -347,7 +360,8 @@ export function containerTone(container) {
   return 'neutral'
 }
 
-const SEV_RANK = { info: 0, low: 1, medium: 2, high: 3, critical: 4 }
+// Severities in order, for sorting.
+export const SEV_RANK = { info: 0, low: 1, medium: 2, high: 3, critical: 4 }
 
 // The highest severity among an incident's alerts. Incidents carry no
 // severity of their own; this is the same input the risk score starts from.

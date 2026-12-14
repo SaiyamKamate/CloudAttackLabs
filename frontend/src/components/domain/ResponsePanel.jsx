@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Check, ListChecks, RefreshCw, RotateCcw, ShieldCheck, ShieldPlus, Sparkles, X } from 'lucide-react'
+import { ChevronRight, RefreshCw } from 'lucide-react'
 import { api } from '../../api.js'
 import { useAuth, usePlatform, useUI } from '../../lib/context.js'
 import {
   auditDetail, describeParameters, inPlainWords, planStatusTone, responseStatusTone, responseVerification,
 } from '../../lib/describe.js'
-import { fmt } from '../../lib/format.js'
+import { fmt, humanize } from '../../lib/format.js'
 import { StatusBadge } from '../ui/Badges.jsx'
-import { Callout, KeyValue } from '../ui/Layout.jsx'
+import { Callout, KeyValue, Panel, SectionTitle } from '../ui/Layout.jsx'
+import Steps from '../ui/Steps.jsx'
 import { LoadingState } from '../ui/States.jsx'
 
 const OPEN_PLAN = ['draft', 'pending_approval', 'in_progress']
@@ -199,26 +200,24 @@ export default function ResponsePanel({ incidentId, onChange, closed = false }) 
   const perms = { mayDecide, mayRequest, busy }
 
   return (
-    <div className="panel">
-      <div className="panel-header">
-        <h2><ShieldCheck size={14} className="muted" />Response</h2>
-        <div className="row">
-          {!closed && (
-            <button className="btn btn-sm" disabled={Boolean(busy) || !mayRequest} onClick={recommend}
-              title={mayRequest ? 'Work out which actions fit this incident (nothing is executed)' : 'Needs the operator role'}>
-              <Sparkles size={13} /> Recommend
-            </button>
-          )}
-          {canRequest && (
-            <button className="btn btn-sm" disabled={Boolean(busy) || !mayRequest} onClick={requestScenarioResponse}
-              title={mayRequest ? 'The scenario’s own response as a one-action plan' : 'Needs the operator role'}>
-              <ShieldPlus size={13} /> Request scenario response
-            </button>
-          )}
-          <button className="btn btn-sm btn-ghost" disabled={Boolean(busy)} onClick={load} aria-label="Refresh response"><RefreshCw size={13} /></button>
-        </div>
-      </div>
-      <div className="panel-body stack">
+    <Panel title="Response" actions={
+      <>
+        {!closed && (
+          <button className="btn btn-sm" disabled={Boolean(busy) || !mayRequest} onClick={recommend}
+            title={mayRequest ? 'Work out which actions fit this incident (nothing is executed)' : 'Needs the operator role'}>
+            Recommend actions
+          </button>
+        )}
+        {canRequest && (
+          <button className="btn btn-sm" disabled={Boolean(busy) || !mayRequest} onClick={requestScenarioResponse}
+            title={mayRequest ? 'The scenario’s own response as a one-action plan' : 'Needs the operator role'}>
+            Request scenario response
+          </button>
+        )}
+        <button className="btn btn-sm btn-icon" disabled={Boolean(busy)} onClick={load} aria-label="Refresh response" title="Refresh"><RefreshCw size={13} /></button>
+      </>
+    }>
+      <div className="stack">
         {error && <Callout tone="crit">{error}</Callout>}
         {!loaded && <LoadingState compact />}
         {busy && (
@@ -229,24 +228,23 @@ export default function ResponsePanel({ incidentId, onChange, closed = false }) 
         )}
 
         {recs.length > 0 && !recsCurrent && !openPlan && !closed && (
-          <div className="small muted">The last recommendations predate the latest response; use Recommend for current ones.</div>
+          <div className="small muted">The last recommendations predate the latest response; use “Recommend actions” for current ones.</div>
         )}
         {recsCurrent && !openPlan && !closed && (
           <section className="stack-sm">
-            <div className="small" style={{ fontWeight: 600 }}>Recommendations <span className="dim">· policy {recs[0].policy_version}</span></div>
+            <SectionTitle right={<span className="small dim">Policy {recs[0].policy_version}</span>}>Recommended actions</SectionTitle>
             {recs.map((rec) => (
-              <label key={rec.id} className={`rec-card${rec.blocked_reason ? ' blocked' : ''}`}>
+              <label key={rec.id} className={`rec${rec.blocked_reason ? ' blocked' : chosen.includes(rec.id) ? ' chosen' : ''}`}>
                 <input type="checkbox" disabled={Boolean(rec.blocked_reason) || !mayRequest}
                   checked={chosen.includes(rec.id)}
                   onChange={(e) => setChosen(e.target.checked ? [...chosen, rec.id] : chosen.filter((id) => id !== rec.id))} />
-                <div className="stack-sm" style={{ gap: 4, flex: 1 }}>
-                  <div className="row" style={{ gap: 6 }}>
+                <div className="stack-xs fill">
+                  <div className="row gap-lg">
                     <b>{ACTION_TITLES[rec.action] ?? rec.action}</b>
-                    <code className="small">{rec.action}</code>
                     <StatusBadge tone={rec.reversible ? 'ok' : 'warn'}>{rec.reversible ? 'reversible' : 'not reversible'}</StatusBadge>
-                    <StatusBadge tone="neutral">needs approval</StatusBadge>
+                    <span className="small dim">Needs approval</span>
                   </div>
-                  <div className="small">{rec.reason}</div>
+                  <div>{rec.reason}</div>
                   <div className="small muted">Benefit: {rec.benefit}</div>
                   <div className="small muted">Side effects: {rec.side_effects}</div>
                   <div className="small dim">
@@ -254,13 +252,13 @@ export default function ResponsePanel({ incidentId, onChange, closed = false }) 
                     {rec.evidence.source_ips?.length ? `, from ${rec.evidence.source_ips.join(', ')}` : ''}
                     {rec.evidence.containers?.length ? `, container ${rec.evidence.containers.join(', ')}` : ''}. Confidence: {rec.evidence.confidence}.
                   </div>
-                  {rec.blocked_reason && <div className="small" style={{ color: 'var(--high)' }}>Cannot run now: {rec.blocked_reason}</div>}
+                  {rec.blocked_reason && <div className="small tone-warn">Cannot run now: {rec.blocked_reason}</div>}
                 </div>
               </label>
             ))}
             <div className="row">
               <button className="btn btn-sm btn-primary" disabled={Boolean(busy) || !chosen.length || !mayRequest} onClick={createPlan}>
-                <ListChecks size={13} /> Create plan ({chosen.length})
+                Create plan{chosen.length ? ` (${chosen.length})` : ''}
               </button>
               <span className="small muted">Recommendations never execute anything by themselves.</span>
             </div>
@@ -270,18 +268,20 @@ export default function ResponsePanel({ incidentId, onChange, closed = false }) 
         {openPlan && (
           <section className="stack-sm">
             <div className="row-between">
-              <div className="row" style={{ gap: 6 }}>
-                <b className="small">Response plan</b>
-                <StatusBadge tone={planStatusTone(openPlan.status)}>{openPlan.status.replace('_', ' ')}</StatusBadge>
-                <span className="small dim">by {openPlan.created_by} · risk {openPlan.risk_score_at_creation ?? '—'} ({openPlan.risk_level_at_creation ?? 'not scored'}) at creation</span>
+              <div className="stack-xs" style={{ gap: 0 }}>
+                <div className="row">
+                  <h3 className="section-title">Response plan</h3>
+                  <StatusBadge tone={planStatusTone(openPlan.status)}>{openPlan.status}</StatusBadge>
+                </div>
+                <span className="small dim">Created by {openPlan.created_by} when the incident’s risk was {openPlan.risk_score_at_creation ?? 'not scored'}{openPlan.risk_level_at_creation ? ` (${openPlan.risk_level_at_creation})` : ''}</span>
               </div>
               <div className="row">
                 {openPlan.actions.some((a) => a.status === 'pending_approval') && openPlan.actions.length > 1 && (
                   <>
                     <button className="btn btn-sm btn-primary" disabled={Boolean(busy) || !mayDecide} onClick={() => approvePlan(openPlan)}
-                      title={mayDecide ? undefined : 'Needs the approver role'}><Check size={13} /> Approve all</button>
+                      title={mayDecide ? undefined : 'Needs the approver role'}>Approve all</button>
                     <button className="btn btn-sm btn-danger" disabled={Boolean(busy) || !mayDecide} onClick={() => rejectPlan(openPlan)}
-                      title={mayDecide ? undefined : 'Needs the approver role'}><X size={13} /> Reject plan</button>
+                      title={mayDecide ? undefined : 'Needs the approver role'}>Reject plan</button>
                   </>
                 )}
                 {openPlan.actions.some((a) => ['proposed', 'pending_approval'].includes(a.status)) && (
@@ -295,18 +295,61 @@ export default function ResponsePanel({ incidentId, onChange, closed = false }) 
         )}
 
         {loaded && !openPlan && responses.length === 0 && !error && (
-          <div className="muted">No response has been requested for this incident. Use Recommend to see which actions fit it.</div>
+          <div className="muted">No response has been requested for this incident.{closed ? '' : ' Use “Recommend actions” to see which ones fit it.'}</div>
         )}
 
         {history.length > 0 && (
           <section className="stack-sm">
-            <div className="small" style={{ fontWeight: 600 }}>{openPlan ? 'Earlier responses' : 'Responses'}</div>
+            <SectionTitle>{openPlan ? 'Earlier responses' : 'Responses'}</SectionTitle>
             {history.map((r, i) => <ActionCard key={r.id} response={r} collapsed={i > 0} {...handlers} {...perms} />)}
           </section>
         )}
       </div>
-    </div>
+    </Panel>
   )
+}
+
+// Where one response stands, stage by stage, from the times and results the
+// backend recorded on it.
+function lifecycle(r, verification) {
+  // The date is under Requested; later stages repeat it only when it differs.
+  const day = new Date(r.requested_at).toDateString()
+  const at = (t) => (new Date(t).toDateString() === day ? new Date(t).toLocaleTimeString() : fmt(t))
+  const by = (who, t) => [who && `by ${who}`, t && at(t)].filter(Boolean).join(', ')
+  const notRun = ['rejected', 'cancelled', 'expired', 'skipped'].includes(r.status)
+  const decision = {
+    proposed: { state: 'none', value: 'not submitted yet' },
+    pending_approval: { state: 'warn', value: 'awaiting approval', sub: r.expires_at ? `expires ${at(r.expires_at)}` : undefined },
+    rejected: { state: 'fail', value: 'rejected', sub: by(r.decided_by, r.decided_at) },
+    cancelled: { state: 'none', value: 'cancelled' },
+    expired: { state: 'none', value: 'expired' },
+    skipped: { state: 'none', value: 'skipped' },
+  }[r.status] ?? { state: 'done', value: 'approved', sub: by(r.decided_by, r.decided_at) }
+
+  let executed = { state: 'none', value: notRun ? 'not run' : 'waiting' }
+  if (r.executed_at) executed = { state: 'done', value: 'executed', sub: at(r.executed_at) }
+  else if (r.status === 'approved') executed = { state: 'active', value: 'executing' }
+  else if (r.status === 'failed') executed = { state: 'fail', value: 'failed' }
+
+  let verified = { state: 'none', value: notRun || !r.executed_at ? '—' : 'not verified yet' }
+  if (r.status === 'executed') verified = { state: 'active', value: 'not verified yet' }
+  else if (verification.tone === 'ok') verified = { state: 'done', value: 'passed', sub: r.verified_at ? at(r.verified_at) : undefined }
+  else if (verification.tone === 'warn') verified = { state: 'warn', value: 'inconclusive' }
+  else if (verification.tone === 'crit' && r.executed_at) verified = { state: 'fail', value: 'failed' }
+
+  const undo = {
+    reverted: { state: 'done', value: 'reverted', sub: 'by cleanup or a reset' },
+    rolled_back: { state: 'done', value: 'rolled back' },
+    rollback_failed: { state: 'fail', value: 'not confirmed' },
+  }[r.status] ?? { state: 'none', value: APPLIED.includes(r.status) ? 'still in effect' : '—' }
+
+  return [
+    { name: 'Requested', state: 'done', value: 'requested', sub: [r.requested_by && `by ${r.requested_by}`, fmt(r.requested_at)].filter(Boolean).join(', ') },
+    { name: 'Decision', ...decision },
+    { name: 'Execution', ...executed },
+    { name: 'Verification', ...verified },
+    { name: 'Undone', ...undo },
+  ]
 }
 
 // One response action: status, what it does, its preview, decisions and attempts.
@@ -321,16 +364,15 @@ function ActionCard({ response, collapsed = false, approve, reject, reverify, ro
 
   return (
     <details className="action-card" open={!collapsed}>
-      <summary className="row" style={{ cursor: 'pointer', gap: 6 }}>
-        {response.sequence ? <span className="dim small">#{response.sequence}</span> : null}
-        <code>{response.action}</code>
-        <StatusBadge tone={responseStatusTone(response.status)}>{response.status.replace('_', ' ')}</StatusBadge>
-        <span className="muted small">verification:</span>
-        <StatusBadge tone={verification.tone}>{verification.label}</StatusBadge>
-        <span className="small dim">{fmt(response.requested_at)}{response.requested_by ? ` · requested by ${response.requested_by}` : ''}</span>
+      <summary>
+        <ChevronRight size={14} aria-hidden="true" />
+        <span className="strong">{response.sequence && response.plan_id ? `${response.sequence}. ` : ''}{ACTION_TITLES[response.action] ?? humanize(response.action)}</span>
+        <StatusBadge tone={responseStatusTone(response.status)}>{response.status}</StatusBadge>
+        <span className="small dim">{fmt(response.requested_at)}</span>
       </summary>
-      <div className="stack-sm" style={{ marginTop: 8 }}>
+      <div className="action-card-body">
         <div>{inPlainWords(response)}</div>
+        <Steps steps={lifecycle(response, verification)} small />
         {response.verification_result?.received?.statuses && (
           <div className="small">
             Follow-up logins sent: {response.verification_result.sent.attempts}. ShopCloud answered:{' '}
@@ -338,31 +380,39 @@ function ActionCard({ response, collapsed = false, approve, reject, reverify, ro
           </div>
         )}
 
-        <div className="row">
-          {response.status === 'pending_approval' && (
-            <>
-              <button className="btn btn-primary btn-sm" disabled={Boolean(busy) || !mayDecide} title={mayDecide ? undefined : 'Needs the approver role'} onClick={() => approve(response)}><Check size={13} /> Approve</button>
-              <button className="btn btn-danger btn-sm" disabled={Boolean(busy) || !mayDecide} title={mayDecide ? undefined : 'Needs the approver role'} onClick={() => reject(response)}><X size={13} /> Reject</button>
-            </>
-          )}
-          {['verified', 'inconclusive'].includes(response.status) && (
-            <button className="btn btn-sm" disabled={Boolean(busy) || !mayRequest} title={mayRequest ? 'Run the verification again' : 'Needs the operator role'} onClick={() => reverify(response)}><RefreshCw size={13} /> Verify again</button>
-          )}
-          {APPLIED.includes(response.status) && impact.reversible !== false && (
-            <button className="btn btn-sm" disabled={Boolean(busy) || !mayDecide} title={mayDecide ? 'Restore the state from before it ran, then verify it' : 'Needs the approver role'} onClick={() => rollback(response)}><RotateCcw size={13} /> Roll back</button>
-          )}
-        </div>
+        {response.status === 'pending_approval' && (
+          <div className="decision row-between">
+            <span className="fill">
+              <b>Decision needed.</b> Approving will {impact.change ?? describeParameters(response)}, then verify it.
+              {!mayDecide && ' Only an approver can decide.'}
+            </span>
+            <div className="row">
+              <button className="btn btn-sm btn-primary" disabled={Boolean(busy) || !mayDecide} title={mayDecide ? undefined : 'Needs the approver role'} onClick={() => approve(response)}>Approve…</button>
+              <button className="btn btn-sm btn-danger" disabled={Boolean(busy) || !mayDecide} title={mayDecide ? undefined : 'Needs the approver role'} onClick={() => reject(response)}>Reject…</button>
+            </div>
+          </div>
+        )}
+        {APPLIED.includes(response.status) && (
+          <div className="row">
+            {response.status !== 'rollback_failed' && (
+              <button className="btn btn-sm" disabled={Boolean(busy) || !mayRequest} title={mayRequest ? 'Run the verification again' : 'Needs the operator role'} onClick={() => reverify(response)}>Verify again</button>
+            )}
+            {impact.reversible !== false && (
+              <button className="btn btn-sm btn-danger" disabled={Boolean(busy) || !mayDecide} title={mayDecide ? 'Restore the state from before it ran, then verify it' : 'Needs the approver role'} onClick={() => rollback(response)}>Roll back…</button>
+            )}
+          </div>
+        )}
 
         {impact.change && (
-          <details>
-            <summary className="small muted" style={{ cursor: 'pointer' }}>Impact preview (shown before approval)</summary>
+          <details className="details">
+            <summary>Impact preview (shown before approval)</summary>
             <KeyValue rows={[
               ['Resource', impact.resource],
               ['Before', impact.current_state],
               ['Change', impact.change],
               ['Benefit', impact.security_benefit],
               ['Operational impact', impact.operational_impact],
-              ['Reversible', impact.reversible ? `yes — ${impact.rollback}` : `no — ${impact.rollback}`],
+              ['Reversible', impact.reversible ? `Yes. ${impact.rollback}` : `No. ${impact.rollback}`],
               ['Permissions', impact.required_permissions],
               ['Prerequisites', impact.prerequisites],
               ['Verification', impact.verification],
@@ -373,8 +423,8 @@ function ActionCard({ response, collapsed = false, approve, reject, reverify, ro
         )}
 
         {(response.approvals?.length > 0 || response.attempts?.length > 0) && (
-          <div className="table-wrap" style={{ border: '1px solid var(--border)', borderRadius: 4 }}>
-            <table className="table">
+          <div className="table-wrap boxed">
+            <table className="table compact">
               <thead><tr><th>When</th><th>Step</th><th>By</th><th>Outcome</th></tr></thead>
               <tbody>
                 {[
@@ -389,10 +439,10 @@ function ActionCard({ response, collapsed = false, approve, reject, reverify, ro
         )}
 
         {audit === null ? (
-          <button className="btn btn-sm btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={loadAudit}>Show audit trail</button>
+          <button className="btn btn-sm" style={{ alignSelf: 'flex-start' }} onClick={loadAudit}>Show audit trail</button>
         ) : (
-          <div className="table-wrap" style={{ border: '1px solid var(--border)', borderRadius: 4 }}>
-            <table className="table">
+          <div className="table-wrap boxed">
+            <table className="table compact">
               <thead><tr><th>Time</th><th>Action</th><th>Actor</th><th>Detail</th></tr></thead>
               <tbody>
                 {[...audit].reverse().map((row) => (

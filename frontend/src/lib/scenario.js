@@ -51,6 +51,7 @@ export function readiness({ definition, labDetail, activeLab, runActive }) {
   if (!activeLab || status !== 'running') availability = { label: 'lab not running', tone: 'neutral' }
   else if (labDetail?.target_url && !labDetail.target_url.allowed) availability = { label: 'target refused', tone: 'crit' }
   else if (activeRun || runActive) availability = { label: 'lab busy', tone: 'warn' }
+  else if (labDetail?.target_health && !labDetail.target_health.healthy) availability = { label: 'target not answering', tone: 'warn' }
 
   return { checks, canRun, reason: blocking[0]?.detail, availability }
 }

@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { FileText, ListTree, Siren } from 'lucide-react'
 import { api } from '../../api.js'
 import { useApi } from '../../lib/hooks.js'
 import { fmt, fmtDuration, secondsBetween, shortId } from '../../lib/format.js'
@@ -7,7 +6,7 @@ import { href, navigate } from '../../lib/router.js'
 import { countBy } from '../../lib/data.js'
 import Drawer from '../ui/Drawer.jsx'
 import { KeyValue, SectionTitle } from '../ui/Layout.jsx'
-import { SeverityBadge } from '../ui/Badges.jsx'
+import { SeverityBadge, Tag } from '../ui/Badges.jsx'
 import { ErrorState, LoadingState } from '../ui/States.jsx'
 import EventTable from './EventTable.jsx'
 import EventDetailDrawer from './EventDetailDrawer.jsx'
@@ -31,7 +30,7 @@ export default function AlertDetailDrawer({ alertId, onClose }) {
         onClose={onClose}
         wide
         actions={a?.run_id && (
-          <button className="btn btn-sm" onClick={() => navigate('reports', a.run_id)}><FileText size={13} /> Run report</button>
+          <button className="btn btn-sm" onClick={() => navigate('reports', a.run_id)}>Run report</button>
         )}
       >
         {alert.loading && <LoadingState />}
@@ -40,17 +39,15 @@ export default function AlertDetailDrawer({ alertId, onClose }) {
           <div className="stack">
             <div className="row">
               <SeverityBadge severity={a.severity} />
-              <code>{a.rule_id}</code>
-              <span className="muted small">{a.event_count} event{a.event_count === 1 ? '' : 's'}</span>
+              <span className="muted">Rule <code>{a.rule_id}</code> matched {a.event_count} event{a.event_count === 1 ? '' : 's'}</span>
             </div>
             <div>{a.description}</div>
 
             <div className="grid grid-2">
               <KeyValue rows={[
-                ['Triggered rule', <code key="r">{a.rule_id}</code>],
                 ['First event', fmt(a.first_event_at)],
                 ['Last event', fmt(a.last_event_at)],
-                ['Event span', fmtDuration(secondsBetween(a.first_event_at, a.last_event_at))],
+                ['Time between them', fmtDuration(secondsBetween(a.first_event_at, a.last_event_at))],
               ]} />
               <KeyValue rows={[
                 ['Alert raised', fmt(a.created_at)],
@@ -61,24 +58,24 @@ export default function AlertDetailDrawer({ alertId, onClose }) {
             </div>
 
             <div>
-              <SectionTitle icon={ListTree}>Source information</SectionTitle>
+              <SectionTitle>Where the events came from</SectionTitle>
               <div className="row">
-                {Object.entries(sources).map(([source, n]) => <span key={source} className="badge tone-neutral">{source}: {n}</span>)}
-                {Object.entries(origins).map(([origin, n]) => <span key={origin} className="badge tone-neutral mono-badge">{origin} × {n}</span>)}
+                {Object.entries(sources).map(([source, n]) => <Tag key={source}>{source}: {n}</Tag>)}
+                {Object.entries(origins).map(([origin, n]) => <Tag key={origin} mono>{origin} × {n}</Tag>)}
               </div>
             </div>
 
             <div>
-              <SectionTitle icon={ListTree} right={<span className="dim small">click an event for its raw record</span>}>Supporting events ({a.events.length})</SectionTitle>
-              <div className="panel">
+              <SectionTitle right={<span className="dim small">Select an event for its raw record</span>}>Supporting events ({a.events.length})</SectionTitle>
+              <div className="panel" style={{ overflow: 'hidden' }}>
                 <EventTable events={a.events} onOpen={setEventId} pageSize={25} compact />
               </div>
             </div>
 
             {a.incident_id ? (
               <div>
-                <SectionTitle icon={Siren} right={<a href={href('incidents', a.incident_id)} className="small">Open incident investigation</a>}>
-                  Related incident and response
+                <SectionTitle right={<a href={href('incidents', a.incident_id)} className="small">Open incident investigation</a>}>
+                  Incident and response
                 </SectionTitle>
                 <ResponsePanel key={a.incident_id} incidentId={a.incident_id} />
               </div>

@@ -1,20 +1,25 @@
 import { useMemo, useState } from 'react'
-import { Eye, FlaskConical, RefreshCw, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { api } from '../api.js'
 import { usePlatform, useUI } from '../lib/context.js'
 import { useApi, useInterval } from '../lib/hooks.js'
 import { useAction } from '../lib/useAction.js'
-import { TERMINAL_RUN, cleanupOutcome, detectionOutcome, loadRuns } from '../lib/data.js'
+import { TERMINAL_RUN, cleanupOutcome, countBy, detectionOutcome, loadRuns } from '../lib/data.js'
 import { runStatusTone } from '../lib/describe.js'
-import { fmt, fmtDuration, secondsBetween, shortId } from '../lib/format.js'
+import { fmt, fmtDuration, humanize, secondsBetween, shortId } from '../lib/format.js'
 import { readiness } from '../lib/scenario.js'
 import { navigate } from '../lib/router.js'
-import { PageHeader, Panel } from '../components/ui/Layout.jsx'
+import { PageHeader, Panel, RefreshButton, Segmented } from '../components/ui/Layout.jsx'
 import { StatusBadge } from '../components/ui/Badges.jsx'
 import { EmptyState, ErrorState } from '../components/ui/States.jsx'
 import DataTable from '../components/ui/DataTable.jsx'
+import FilterCount from '../components/ui/FilterCount.jsx'
 import RunExecutionPanel from '../components/domain/RunExecutionPanel.jsx'
 import ReportPage from './ReportPage.jsx'
+
+const STATUS_LABELS = {
+  pending: 'Pending', running: 'Running', completed: 'Completed', incomplete: 'Incomplete', failed: 'Failed', cleaned_up: 'Cleaned up',
+}
 
 export default function RunsPage({ selectedId }) {
   return selectedId ? <RunDetail runId={selectedId} /> : <RunList />
@@ -30,6 +35,7 @@ function RunList() {
 
   const [all, scenarios] = runs.data ?? [[], []]
   const observation = useMemo(() => new Set(scenarios.filter((s) => s.type === 'observation').map((s) => s.id)), [scenarios])
+  const byStatus = countBy(all, (r) => r.status)
   const scenarioIds = useMemo(() => [...new Set(all.map((r) => r.scenario_id))].sort(), [all])
   const rows = useMemo(() => {
     const term = search.trim().toLowerCase()
@@ -44,16 +50,22 @@ function RunList() {
     <>
       <PageHeader
         title="Experiment Runs"
-        subtitle="History of scenario executions with their detection and cleanup outcomes. Open a run for its full report."
+        subtitle="Every scenario execution, whether it was detected, and whether it was cleaned up. Open a run for its full report."
         actions={
           <>
             {scenarios.filter((s) => s.type === 'observation').map((s) => <ObservationButton key={s.id} scenario={s} />)}
-            <button className="btn" onClick={runs.reload} disabled={runs.refreshing}><RefreshCw size={14} className={runs.refreshing ? 'spin' : ''} /> Refresh</button>
+            <RefreshButton onClick={runs.reload} refreshing={runs.refreshing} />
           </>
         }
       />
       <Panel flush>
         <div className="filters">
+          <Segmented label="Status" value={status} onChange={setStatus} options={[
+            { value: '', label: 'All', count: all.length },
+            ...['pending', 'running', 'completed', 'incomplete', 'failed', 'cleaned_up']
+              .filter((s) => byStatus[s] || ['completed', 'incomplete', 'failed'].includes(s))
+              .map((s) => ({ value: s, label: STATUS_LABELS[s], count: byStatus[s] || 0 })),
+          ]} />
           <div className="search">
             <Search size={14} />
             <input className="input" placeholder="Search run ID, scenario, error…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search runs" />
@@ -62,11 +74,7 @@ function RunList() {
             <option value="">All scenarios</option>
             {scenarioIds.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
-          <select className="select" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
-            <option value="">All statuses</option>
-            {['pending', 'running', ...TERMINAL_RUN].map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
-          </select>
-          <span className="filter-count">{rows.length} of {all.length}</span>
+          <FilterCount shown={rows.length} total={all.length} onClear={Boolean(search || scenario || status) && (() => { setSearch(''); setScenario(''); setStatus('') })} />
         </div>
         {runs.error && !runs.data ? <ErrorState message={runs.error} onRetry={runs.reload} /> : (
           <DataTable
@@ -75,17 +83,17 @@ function RunList() {
             rowKey={(r) => r.id}
             onRowClick={(r) => navigate('runs', r.id)}
             initialSort={{ key: 'started', dir: 'desc' }}
-            empty={<EmptyState compact icon={FlaskConical} title={all.length ? 'No runs match the filters' : 'No runs yet'} message={all.length ? undefined : 'Run a scenario from the Attack Scenarios page.'} />}
-            footer="Detection outcome counts the alerts linked to the run. For an observation run every alert is a false positive."
+            empty={<EmptyState compact title={all.length ? 'No runs match the filters' : 'No runs yet'} message={all.length ? undefined : 'Run a scenario from the Attack Scenarios page.'} />}
+            footer="Detection counts the alerts linked to the run. For an observation run every alert is a false positive. Cleaning up a run replaces its status with “Cleaned up”."
             columns={[
-              { key: 'id', header: 'Run ID', render: (r) => <span className="mono small">{shortId(r.id)}</span> },
-              { key: 'scenario', header: 'Scenario', render: (r) => <span className="cell-title">{r.scenario_id}</span>, sortValue: (r) => r.scenario_id },
-              { key: 'started', header: 'Start time', render: (r) => <span className="nowrap">{fmt(r.started_at)}</span>, sortValue: (r) => r.started_at },
-              { key: 'duration', header: 'Duration', num: true, render: (r) => fmtDuration(secondsBetween(r.started_at, r.finished_at)), sortValue: (r) => secondsBetween(r.started_at, r.finished_at) },
               { key: 'status', header: 'Status', render: (r) => <StatusBadge tone={runStatusTone(r.status)}>{r.status}</StatusBadge>, sortValue: (r) => r.status },
+              { key: 'id', header: 'Run', render: (r) => <span className="mono">{shortId(r.id)}</span> },
+              { key: 'scenario', header: 'Scenario', render: (r) => <span className="cell-title">{r.scenario_id}</span>, sortValue: (r) => r.scenario_id },
+              { key: 'started', header: 'Started', render: (r) => <span className="cell-time">{fmt(r.started_at)}</span>, sortValue: (r) => r.started_at },
+              { key: 'duration', header: 'Duration', num: true, render: (r) => fmtDuration(secondsBetween(r.started_at, r.finished_at)), sortValue: (r) => secondsBetween(r.started_at, r.finished_at) },
               {
                 key: 'detection',
-                header: 'Detection outcome',
+                header: 'Detection',
                 render: (r) => { const d = detectionOutcome(r, observation.has(r.scenario_id)); return <StatusBadge tone={d.tone}>{d.label}</StatusBadge> },
                 sortValue: (r) => r.alerts.length,
               },
@@ -108,7 +116,7 @@ function ObservationButton({ scenario }) {
   const external = activeLab?.environment === 'external'
   const ready = readiness({ definition: null, labDetail, activeLab, runActive })
   const blocked = external ? 'Not available for a registered target: select a Docker lab' : ready.canRun ? null : ready.reason
-  const label = `Run ${scenario.id.replaceAll('_', ' ')}`
+  const label = `Run ${humanize(scenario.id)}`
 
   async function start() {
     const ok = await confirm({
@@ -134,7 +142,7 @@ function ObservationButton({ scenario }) {
 
   return (
     <button className="btn" onClick={start} disabled={Boolean(blocked || busy)} title={blocked ?? scenario.description}>
-      <Eye size={14} /> {busy ? 'Starting…' : label}
+      {busy ? 'Starting…' : label}
     </button>
   )
 }
@@ -170,8 +178,8 @@ function RunDetail({ runId }) {
   return (
     <ReportPage key={run.data?.status} runId={runId} onClose={() => navigate('runs')}>
       {run.data && (
-        <Panel title="Execution" icon={FlaskConical}>
-          <RunExecutionPanel run={run.data} busy={busy} onCleanup={cleanup} cleanupBlockedBy={otherActive} />
+        <Panel title="Progress">
+          <RunExecutionPanel inReport run={run.data} busy={busy} onCleanup={cleanup} cleanupBlockedBy={otherActive} />
         </Panel>
       )}
     </ReportPage>

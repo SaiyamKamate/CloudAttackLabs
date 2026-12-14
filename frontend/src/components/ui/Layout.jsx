@@ -1,23 +1,39 @@
-import { AlertTriangle, CheckCircle2, Info, XOctagon } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, CheckCircle2, Info, RefreshCw, XOctagon } from 'lucide-react'
 
-export function PageHeader({ title, subtitle, actions }) {
+// The one title of a page. `back` ({ label, href } or { label, onClick }) is for
+// detail pages; `status` is a line of badges under the title.
+export function PageHeader({ title, subtitle, status, actions, back }) {
   return (
-    <div className="page-header">
-      <div>
-        <h1>{title}</h1>
-        {subtitle && <div className="subtitle">{subtitle}</div>}
+    <>
+      {back && (back.href
+        ? <a className="back-link" href={back.href}><ArrowLeft size={14} />{back.label}</a>
+        : <button className="back-link" onClick={back.onClick}><ArrowLeft size={14} />{back.label}</button>)}
+      <div className="page-header">
+        <div>
+          <h1>{title}</h1>
+          {subtitle && <div className="subtitle">{subtitle}</div>}
+          {status && <div className="row page-header-status">{status}</div>}
+        </div>
+        {actions && <div className="page-header-actions">{actions}</div>}
       </div>
-      {actions && <div className="page-header-actions">{actions}</div>}
-    </div>
+    </>
   )
 }
 
-export function Panel({ title, icon: Icon, meta, actions, flush = false, children, className = '', style }) {
+export function RefreshButton({ onClick, refreshing = false, disabled = false, label = 'Refresh' }) {
   return (
-    <section className={`panel ${className}`} style={style}>
+    <button className="btn" onClick={onClick} disabled={refreshing || disabled}>
+      <RefreshCw size={14} className={refreshing ? 'spin' : ''} /> {label}
+    </button>
+  )
+}
+
+export function Panel({ title, meta, actions, flush = false, children, className = '' }) {
+  return (
+    <section className={`panel ${className}`}>
       {(title || actions) && (
         <div className="panel-header">
-          <h2>{Icon && <Icon size={14} className="muted" />}{title}{meta !== undefined && <span className="panel-meta">{meta}</span>}</h2>
+          <h2>{title}{meta !== undefined && <span className="panel-meta">{meta}</span>}</h2>
           {actions && <div className="row">{actions}</div>}
         </div>
       )}
@@ -26,18 +42,25 @@ export function Panel({ title, icon: Icon, meta, actions, flush = false, childre
   )
 }
 
-export function MetricCard({ label, value, sub, icon: Icon, accent, onClick, unavailable = false }) {
+// Headline figures on one surface.
+// items: [{ key, label, tone, value, text, sub, onClick, pressed }]. `tone` adds an icon
+// for figures that need attention; `text` is for a word instead of a number.
+export function MetricStrip({ items }) {
   return (
-    <div
-      className={`metric${accent ? ` accent-${accent}` : ''}${onClick ? ' clickable' : ''}`}
-      onClick={onClick}
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      onKeyDown={onClick ? (e) => { if (e.key === 'Enter') onClick() } : undefined}
-    >
-      <div className="metric-label">{Icon && <Icon size={13} />}{label}</div>
-      <div className={`metric-value${unavailable ? ' unavailable' : ''}`}>{unavailable ? 'Unavailable' : value}</div>
-      {sub && <div className="metric-sub">{sub}</div>}
+    <div className={`metrics of-${items.length}`}>
+      {items.map((item) => {
+        const Icon = item.tone && CALLOUT_ICONS[item.tone]
+        const body = (
+          <>
+            <span className="metric-label">{item.label}{Icon && <Icon size={13} className={`tone-${item.tone}`} aria-hidden="true" />}</span>
+            <span className={`metric-value${item.text ? ' text' : ''}${item.text && item.tone ? ` tone-${item.tone}` : ''}`}>{item.value}</span>
+            <span className="metric-sub" title={typeof item.sub === 'string' ? item.sub : undefined}>{item.sub || ' '}</span>
+          </>
+        )
+        return item.onClick
+          ? <button key={item.key ?? item.label} className="metric" onClick={item.onClick} aria-pressed={item.pressed}>{body}</button>
+          : <div key={item.key ?? item.label} className="metric">{body}</div>
+      })}
     </div>
   )
 }
@@ -49,7 +72,7 @@ export function Callout({ tone = 'info', title, children, action }) {
   return (
     <div className={`callout ${tone}`}>
       <Icon size={15} />
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div className="fill">
         {title && <div className="callout-title">{title}</div>}
         {children && <div>{children}</div>}
       </div>
@@ -71,9 +94,9 @@ export function KeyValue({ rows }) {
   )
 }
 
-export function Tabs({ tabs, active, onChange }) {
+export function Tabs({ tabs, active, onChange, inset = false }) {
   return (
-    <div className="tabs" role="tablist">
+    <div className={`tabs${inset ? ' inset' : ''}`} role="tablist">
       {tabs.map((tab) => (
         <button
           key={tab.key}
@@ -82,7 +105,6 @@ export function Tabs({ tabs, active, onChange }) {
           className={`tab${active === tab.key ? ' active' : ''}`}
           onClick={() => onChange(tab.key)}
         >
-          {tab.icon && <tab.icon size={13} />}
           {tab.label}
           {tab.count !== undefined && <span className="tab-count">{tab.count}</span>}
         </button>
@@ -91,25 +113,40 @@ export function Tabs({ tabs, active, onChange }) {
   )
 }
 
-export function Segmented({ options, value, onChange }) {
+// One choice out of a few. options: [{ value, label, count }]
+export function Segmented({ options, value, onChange, label }) {
   return (
-    <div className="seg" role="group">
+    <div className="seg" role="group" aria-label={label}>
       {options.map((option) => (
-        <button key={option.value} className={value === option.value ? 'active' : ''} onClick={() => onChange(option.value)}>
+        <button key={option.value} className={value === option.value ? 'active' : ''} aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}>
           {option.label}
+          {option.count !== undefined && <span className="count">{option.count}</span>}
         </button>
       ))}
     </div>
   )
 }
 
-export function SectionTitle({ icon: Icon, children, right }) {
+export function SectionTitle({ children, right }) {
   return (
-    <div className="row-between" style={{ marginBottom: 8 }}>
-      <div className="section-title" style={{ marginBottom: 0 }}>{Icon && <Icon size={12} />}{children}</div>
+    <div className="row-between section-head">
+      <h3 className="section-title">{children}</h3>
       {right}
     </div>
   )
+}
+
+// A labelled form control. `group` is for several controls under one label.
+export function Field({ label, hint, children, group = false }) {
+  const body = (
+    <>
+      {group ? <legend className="field-label">{label}</legend> : <span className="field-label">{label}</span>}
+      {children}
+      {hint && <span className="field-hint">{hint}</span>}
+    </>
+  )
+  return group ? <fieldset className="field">{body}</fieldset> : <label className="field">{body}</label>
 }
 
 export function JsonBlock({ value, maxHeight }) {

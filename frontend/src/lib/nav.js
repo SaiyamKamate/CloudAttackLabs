@@ -23,6 +23,14 @@ export const NAV = [
 
 export const PAGE_LABELS = Object.fromEntries(NAV.filter((n) => n.key).map((n) => [n.key, n.label]).concat([['settings', 'Settings']]))
 
+// The sidebar section each page is listed under, for the breadcrumb.
+export const PAGE_SECTIONS = {}
+NAV.reduce((section, entry) => {
+  if (entry.section) return entry.section
+  PAGE_SECTIONS[entry.key] = section
+  return section
+}, null)
+
 export function backendTone(state) {
   return { online: 'ok', degraded: 'warn', offline: 'crit' }[state] || 'neutral'
 }

@@ -3,7 +3,8 @@ import {
   Activity, Ban, CheckCircle2, CirclePlay, CircleStop, ExternalLink, FileWarning, Lock, RotateCcw,
   ShieldAlert, ShieldCheck, ShieldQuestion, Siren, Trash2, XCircle, Zap,
 } from 'lucide-react'
-import { fmtClock, humanize } from '../../lib/format.js'
+import { fmt, fmtClock, humanize } from '../../lib/format.js'
+import { Tag } from '../ui/Badges.jsx'
 
 // Icon and style per timeline entry type (the backend's TimelineEntry.type).
 const TYPES = {
@@ -41,21 +42,21 @@ function Entry({ entry, onEvidence }) {
   const evidence = entry.evidence
   return (
     <li className="timeline-item">
-      <span className="tl-time" title={new Date(entry.time).toLocaleString()}>{fmtClock(entry.time)}</span>
+      <span className="tl-time" title={fmt(entry.time)}>{fmtClock(entry.time)}</span>
       <span className={`tl-icon ${meta.cls}`}><Icon size={12} /></span>
       <div className="tl-body">
-        <div className="tl-head"><span className="tl-type">{meta.label}</span></div>
+        <div className="tl-type">{meta.label}</div>
         <div className="tl-desc">{entry.description}</div>
         {evidence && (
           <div className="tl-evidence">
             {['event', 'alert', 'run'].includes(evidence.kind) ? (
-              <a href="#" onClick={(e) => { e.preventDefault(); onEvidence(evidence) }}>open {evidence.kind}</a>
-            ) : <span>{evidence.kind}</span>}
-            {evidence.source && <span className="badge tone-neutral" style={{ height: 17 }}>{evidence.source}</span>}
+              <button className="link-btn" onClick={() => onEvidence(evidence)}>Open {evidence.kind}</button>
+            ) : <span className="cap">{evidence.kind}</span>}
+            {evidence.source && <Tag>{evidence.source}</Tag>}
             {evidence.rule_id && <span className="mono">{evidence.rule_id}</span>}
             {evidence.raw_event_reference && <code>{evidence.raw_event_reference}</code>}
             {evidence.href && (
-              <a href={evidence.href} target="_blank" rel="noreferrer" title="Open the evidence in the API" className="row" style={{ gap: 3 }}>
+              <a href={evidence.href} target="_blank" rel="noreferrer" title="Open the evidence in the API" className="row nowrap-row" style={{ gap: 3 }}>
                 API <ExternalLink size={10} />
               </a>
             )}
@@ -79,7 +80,7 @@ function EventGroup({ items, onEvidence }) {
         <span className="tl-time">…</span>
         <span className="tl-icon event"><Activity size={12} /></span>
         <div className="tl-body">
-          <button className="tl-group-toggle" onClick={() => setOpen(true)}>
+          <button className="btn btn-sm" onClick={() => setOpen(true)}>
             Show {items.length - 2} more telemetry event{items.length - 2 === 1 ? '' : 's'}
             {sources.length > 0 && ` (${sources.join(', ')})`} until {fmtClock(last.time)}
           </button>

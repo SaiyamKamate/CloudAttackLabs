@@ -37,7 +37,7 @@ export default function AuthProvider({ children }) {
     logout,
   }), [state.user, logout])
 
-  if (state.status === 'checking') return <div style={{ padding: 40 }}><LoadingState /></div>
+  if (state.status === 'checking') return <LoadingState />
   if (state.status === 'out') return <LoginPage onLogin={login} notice={state.error} />
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

@@ -4,6 +4,14 @@ import { X } from 'lucide-react'
 // A panel that slides in from the right for investigating one record.
 export default function Drawer({ kicker, title, actions, onClose, wide = false, children }) {
   const layerRef = useRef(null)
+  const panelRef = useRef(null)
+
+  // Take the focus while open, and give it back to what opened the drawer.
+  useEffect(() => {
+    const before = document.activeElement
+    panelRef.current?.focus()
+    return () => before?.focus?.()
+  }, [])
 
   useEffect(() => {
     const onKey = (event) => {
@@ -19,13 +27,13 @@ export default function Drawer({ kicker, title, actions, onClose, wide = false, 
   return (
     <div className="drawer-layer" ref={layerRef}>
       <div className="backdrop" onClick={onClose} />
-      <aside className={`drawer${wide ? ' wide' : ''}`} role="dialog" aria-modal="true">
+      <aside className={`drawer${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} tabIndex={-1} ref={panelRef}>
         <div className="drawer-header">
-          <div style={{ minWidth: 0 }}>
+          <div className="fill">
             {kicker && <div className="drawer-kicker">{kicker}</div>}
             <h2>{title}</h2>
           </div>
-          <div className="row" style={{ flexWrap: 'nowrap' }}>
+          <div className="row nowrap-row">
             {actions}
             <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button>
           </div>

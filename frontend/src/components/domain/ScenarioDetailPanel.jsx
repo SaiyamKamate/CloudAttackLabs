@@ -1,6 +1,7 @@
-import { CheckCircle2, CircleDashed, ClipboardList, Play, Radar, ShieldCheck, Target, Trash2, XCircle } from 'lucide-react'
+import { CheckCircle2, CircleDashed, XCircle } from 'lucide-react'
 import { humanize } from '../../lib/format.js'
-import { KeyValue, SectionTitle } from '../ui/Layout.jsx'
+import { Callout, KeyValue, Panel, SectionTitle } from '../ui/Layout.jsx'
+import { Tag } from '../ui/Badges.jsx'
 import { LoadingState, ErrorState } from '../ui/States.jsx'
 
 function CheckIcon({ state }) {
@@ -17,7 +18,7 @@ export default function ScenarioDetailPanel({ summary, definition, definitionErr
 
   return (
     <div className="stack">
-      <p className="muted" style={{ margin: 0 }}>{summary.description}</p>
+      <div>{summary.description}</div>
 
       <div className="grid grid-2">
         <KeyValue rows={[
@@ -32,30 +33,29 @@ export default function ScenarioDetailPanel({ summary, definition, definitionErr
         ]} />
       </div>
 
-      <div className="panel">
-        <div className="panel-header">
-          <h2><ClipboardList size={14} className="muted" />Required environment status</h2>
-          <button className="btn btn-primary" disabled={!readiness.canRun || Boolean(busy)} onClick={onRun} title={readiness.canRun ? undefined : readiness.reason}>
-            <Play size={14} /> {busy === 'Run' ? 'Starting…' : 'Run scenario'}
-          </button>
-        </div>
-        <div className="panel-body">
+      <Panel title="Before you run" actions={
+        <button className="btn btn-primary" disabled={!readiness.canRun || Boolean(busy)} onClick={onRun}>
+          {busy === 'Run' ? 'Starting…' : 'Run scenario'}
+        </button>
+      }>
+        <div className="stack-sm">
+          {!readiness.canRun && <Callout tone="warn" title="This scenario cannot run yet">{readiness.reason}.</Callout>}
           <ul className="checklist">
             {readiness.checks.map((check) => (
               <li key={check.label}>
                 <CheckIcon state={check.state} />
-                <span style={{ minWidth: 0 }}>
-                  <span>{check.label}</span>
-                  <span className="dim small"> — {check.detail}</span>
+                <span className="fill">
+                  {check.label}
+                  <div className="dim small break">{check.detail}</div>
                 </span>
               </li>
             ))}
           </ul>
-          <div className="small dim mt-8">
+          <div className="small dim">
             The backend repeats these checks and runs the scenario’s preflight when the run is requested; it refuses the run if any fails.
           </div>
         </div>
-      </div>
+      </Panel>
 
       {children}
 
@@ -65,7 +65,7 @@ export default function ScenarioDetailPanel({ summary, definition, definitionErr
       {d && (
         <>
           <div>
-            <SectionTitle icon={Target}>Execution</SectionTitle>
+            <SectionTitle>Execution</SectionTitle>
             <KeyValue rows={[
               ['Script', d.execution?.script ? <code key="s">{d.execution.script}</code> : (observation ? 'none (observation only)' : '—')],
               ['Parameters', Object.keys(d.execution?.parameters ?? {}).length
@@ -77,22 +77,22 @@ export default function ScenarioDetailPanel({ summary, definition, definitionErr
           </div>
 
           <div>
-            <SectionTitle icon={Radar}>Expected security behaviour</SectionTitle>
+            <SectionTitle>Expected security behaviour</SectionTitle>
             <div className="stack-sm">
               {(d.expected_telemetry ?? []).map((t) => (
                 <div key={t.source + t.event_type} className="row">
-                  <span className="badge tone-neutral">{t.source}</span>
+                  <Tag>{t.source}</Tag>
                   <span>at least <b>{t.min_count}</b> <code>{t.event_type}</code> event{t.min_count > 1 ? 's' : ''} collected</span>
                 </div>
               ))}
               {d.detection ? (
                 <div className="row">
-                  <span className="badge tone-info">detection</span>
+                  <Tag>detection</Tag>
                   <span>rule <code>{d.detection.rule}</code> fires at {d.detection.threshold} event{d.detection.threshold > 1 ? 's' : ''} within {d.detection.window_seconds} s</span>
                 </div>
               ) : (
                 <div className="row">
-                  <span className="badge tone-neutral">detection</span>
+                  <Tag>detection</Tag>
                   <span>Every rule is checked; any alert raised by this run is a false positive.</span>
                 </div>
               )}
@@ -100,7 +100,7 @@ export default function ScenarioDetailPanel({ summary, definition, definitionErr
           </div>
 
           <div>
-            <SectionTitle icon={ShieldCheck}>Response</SectionTitle>
+            <SectionTitle>Response</SectionTitle>
             {d.response ? (
               <KeyValue rows={[
                 ['Action', <code key="a">{d.response.action}</code>],
@@ -112,7 +112,7 @@ export default function ScenarioDetailPanel({ summary, definition, definitionErr
           </div>
 
           <div>
-            <SectionTitle icon={Trash2}>Cleanup</SectionTitle>
+            <SectionTitle>Cleanup</SectionTitle>
             <div className="muted">
               {d.cleanup?.enabled ? `Steps: ${(d.cleanup.steps ?? []).map(humanize).join(', ')}` : 'No cleanup defined.'}
             </div>

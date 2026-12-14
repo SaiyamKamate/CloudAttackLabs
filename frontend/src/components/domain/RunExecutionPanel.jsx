@@ -1,93 +1,82 @@
-import { CheckCircle2, FileText, Loader2, Trash2, XCircle } from 'lucide-react'
-import { verificationText } from '../../lib/describe.js'
-import { fmt, fmtDuration, secondsBetween } from '../../lib/format.js'
-import { runStatusTone } from '../../lib/describe.js'
-import { TERMINAL_RUN } from '../../lib/data.js'
+import { LoaderCircle } from 'lucide-react'
+import { runStatusTone, verificationText } from '../../lib/describe.js'
+import { fmt, fmtDuration, secondsBetween, shortId } from '../../lib/format.js'
+import { TERMINAL_RUN, runOutcome } from '../../lib/data.js'
 import { Callout, JsonBlock, KeyValue } from '../ui/Layout.jsx'
 import { StatusBadge } from '../ui/Badges.jsx'
+import Steps from '../ui/Steps.jsx'
 
-const STEPS = ['pending', 'running', 'finished', 'cleaned_up']
+const ORDER = ['pending', 'running', 'finished', 'cleaned_up']
 
-function stepIndex(status) {
-  if (status === 'pending') return 0
-  if (status === 'running') return 1
-  if (status === 'cleaned_up') return 3
-  return 2
+function runSteps(run) {
+  const current = run.status === 'cleaned_up' ? 3 : TERMINAL_RUN.includes(run.status) ? 2 : ORDER.indexOf(run.status)
+  const outcome = runOutcome(run)
+  return [
+    { name: 'Started', state: current > 0 ? 'done' : 'active', value: current > 0 ? 'accepted' : 'pending' },
+    { name: 'Scenario', state: current > 1 ? 'done' : current === 1 ? 'active' : 'none', value: current > 1 ? 'ended' : current === 1 ? 'running' : 'waiting' },
+    {
+      name: 'Result',
+      state: { completed: 'done', incomplete: 'warn', failed: 'fail' }[outcome] ?? 'none',
+      value: outcome ?? 'waiting',
+    },
+    { name: 'Cleanup', state: current === 3 ? 'done' : 'none', value: current === 3 ? 'done' : 'not run' },
+  ]
 }
 
 // The state of one run as GET /runs/{id} reports it, with Cleanup and View report.
-// `cleanupBlockedBy` is another active run in the same lab, if any.
-export default function RunExecutionPanel({ run, busy, onCleanup, onReport, cleanupBlockedBy }) {
+// `cleanupBlockedBy` is another active run in the same lab, if any. `inReport`
+// leaves out what the report around it already shows.
+export default function RunExecutionPanel({ run, busy, onCleanup, onReport, cleanupBlockedBy, inReport = false }) {
   const running = !TERMINAL_RUN.includes(run.status)
   const verification = run.summary?.verification
   const summary = run.summary ? Object.fromEntries(Object.entries(run.summary).filter(([k]) => k !== 'verification')) : null
-  const current = stepIndex(run.status)
 
   return (
-    <div className="stack-sm">
-      <div className="row-between">
+    <div className="stack">
+      {!inReport && <div className="row-between">
         <div className="row">
-          {running && <Loader2 size={14} style={{ animation: 'spin 0.9s linear infinite', color: 'var(--accent)' }} />}
           <span className="strong">{run.scenario_id}</span>
           <StatusBadge tone={runStatusTone(run.status)}>{run.status}</StatusBadge>
+          {running && <LoaderCircle size={14} className="spin dim" />}
         </div>
-        <span className="dim small mono">{run.id}</span>
-      </div>
+        <span className="dim mono" title={run.id}>{shortId(run.id)}</span>
+      </div>}
 
-      <div className="phases" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-        {STEPS.map((step, i) => {
-          const failed = i === 2 && ['failed', 'incomplete'].includes(run.status)
-          const state = i < current || (i === current && !running) ? (failed ? 'fail' : 'done') : i === current ? 'pending' : 'none'
-          const label = i === 2 && current >= 2 ? (run.status === 'cleaned_up' ? 'finished' : run.status) : step
-          return (
-            <div key={step} className={`phase ${state}`}>
-              <div className="ph-step">Step {i + 1}</div>
-              <div className="ph-value" style={{ textTransform: 'capitalize' }}>{label.replace('_', ' ')}</div>
-            </div>
-          )
-        })}
-      </div>
-      {running && <div className="progress" />}
+      <Steps steps={runSteps(run)} small />
+      {running && <div className="progress" role="progressbar" aria-label="Run in progress" />}
 
-      <KeyValue rows={[
+      {!inReport && <KeyValue rows={[
         ['Started', fmt(run.started_at)],
         ['Finished', fmt(run.finished_at)],
         ['Duration', fmtDuration(secondsBetween(run.started_at, run.finished_at))],
         ['Scenario version', run.scenario_version],
-      ]} />
+      ]} />}
 
       {run.error && (
-        <Callout tone={run.status === 'incomplete' ? 'warn' : 'crit'}>
+        <Callout tone={run.error.startsWith('Run incomplete') ? 'warn' : 'crit'}>
           {run.error.startsWith('Run incomplete') ? run.error : `Run error: ${run.error}`}
         </Callout>
       )}
+      {verification && <Callout tone={verification.passed ? 'ok' : 'crit'}>{verificationText(verification)}</Callout>}
 
-      {verification && (
-        <div className="callout" style={{ alignItems: 'center' }}>
-          {verification.passed ? <CheckCircle2 size={15} className="check-ok" /> : <XCircle size={15} className="check-fail" />}
-          <span>{verificationText(verification)}</span>
-        </div>
-      )}
-
-      {summary && Object.keys(summary).length > 0 && (
-        <details>
-          <summary className="small muted" style={{ cursor: 'pointer', marginBottom: 6 }}>Execution summary reported by the script</summary>
+      {!inReport && summary && Object.keys(summary).length > 0 && (
+        <details className="details">
+          <summary>What the script reported</summary>
           <JsonBlock value={summary} maxHeight={240} />
         </details>
       )}
 
-      <div className="row" style={{ marginTop: 4 }}>
+      <div className="row">
+        {!running && onReport && <button className="btn btn-primary" onClick={onReport}>View report</button>}
         <button className="btn" onClick={onCleanup} disabled={Boolean(busy) || running || Boolean(cleanupBlockedBy)}>
-          <Trash2 size={14} /> Cleanup
+          {run.status === 'cleaned_up' ? 'Clean up again' : 'Clean up'}
         </button>
-        {!running && onReport && <button className="btn" onClick={onReport}><FileText size={14} /> View report</button>}
-        {run.status === 'cleaned_up' && <span className="small muted">Cleanup done.</span>}
+        {cleanupBlockedBy && (
+          <span className="small muted fill">
+            Cleanup resets the lab’s target, so it waits until run {cleanupBlockedBy.scenario_id} ({cleanupBlockedBy.status}) ends.
+          </span>
+        )}
       </div>
-      {cleanupBlockedBy && (
-        <div className="small muted">
-          Cleanup is disabled while run {cleanupBlockedBy.scenario_id} ({cleanupBlockedBy.status}) is in progress: cleanup resets ShopCloud and would break that run.
-        </div>
-      )}
     </div>
   )
 }

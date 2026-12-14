@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
-import { Activity, Database, RefreshCw, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { api } from '../api.js'
 import { useApi } from '../lib/hooks.js'
 import { countBy, loadEvents, timeBuckets } from '../lib/data.js'
-import { fmt, shortId } from '../lib/format.js'
-import { Callout, MetricCard, PageHeader, Panel, Segmented } from '../components/ui/Layout.jsx'
+import { fmt, humanize, shortId } from '../lib/format.js'
+import { Callout, MetricStrip, PageHeader, Panel, RefreshButton, Segmented } from '../components/ui/Layout.jsx'
 import { EmptyState, ErrorState } from '../components/ui/States.jsx'
 import { HBarList, Legend, StackedBarChart } from '../components/ui/Charts.jsx'
 import { SERIES_COLOURS } from '../lib/colours.js'
+import FilterCount from '../components/ui/FilterCount.jsx'
 import EventTable from '../components/domain/EventTable.jsx'
 import EventDetailDrawer from '../components/domain/EventDetailDrawer.jsx'
 
@@ -62,6 +63,8 @@ export default function EventsPage() {
   const bySeverity = countBy(rows, (e) => e.severity)
   const presentSeverities = SEVERITIES.filter((s) => bySeverity[s])
 
+  const clear = () => { setSearch(''); setRunId(''); setEventType(''); setSource(''); setSeverity('') }
+
   return (
     <>
       <PageHeader
@@ -69,8 +72,8 @@ export default function EventsPage() {
         subtitle="Normalized events collected from ShopCloud’s logs, Docker and Falco. Every row links to its raw evidence."
         actions={
           <>
-            <Segmented options={RANGES} value={range} onChange={setRange} />
-            <button className="btn" onClick={events.reload} disabled={events.refreshing}><RefreshCw size={14} className={events.refreshing ? 'spin' : ''} /> Refresh</button>
+            <Segmented label="Time range" options={RANGES} value={range} onChange={setRange} />
+            <RefreshButton onClick={events.reload} refreshing={events.refreshing} />
           </>
         }
       />
@@ -82,27 +85,27 @@ export default function EventsPage() {
           </Callout>
         )}
 
-        <div className="grid grid-4">
-          <MetricCard label="Events in view" icon={Activity} value={events.data ? rows.length : '…'} sub={events.data ? `${loaded.length} loaded from the API` : 'loading'} />
-          <MetricCard label="Sources" icon={Database} value={events.data ? Object.keys(bySource).length : '…'} sub={Object.entries(bySource).map(([k, v]) => `${k} ${v}`).join(' · ') || '—'} />
-          <MetricCard label="Event types" value={events.data ? Object.keys(byType).length : '…'} sub={Object.keys(byType).slice(0, 3).join(', ') || '—'} />
-          <MetricCard label="Medium or higher" value={events.data ? (bySeverity.medium || 0) + (bySeverity.high || 0) + (bySeverity.critical || 0) : '…'} accent="high" sub="by event severity" />
-        </div>
+        <MetricStrip items={[
+          { label: 'Events shown', value: events.data ? rows.length : '…', sub: events.data ? `${loaded.length} loaded from the API` : 'loading' },
+          { label: 'Medium or higher', value: events.data ? (bySeverity.medium || 0) + (bySeverity.high || 0) + (bySeverity.critical || 0) : '…', sub: 'by event severity' },
+          { label: 'Sources', value: events.data ? Object.keys(bySource).length : '…', sub: Object.entries(bySource).map(([k, v]) => `${k} ${v}`).join(', ') },
+          { label: 'Event types', value: events.data ? Object.keys(byType).length : '…', sub: Object.keys(byType).slice(0, 3).map(humanize).join(', ') },
+        ]} />
 
         <div className="grid grid-main-side">
-          <Panel title="Event volume" meta={rows.length ? `${fmt(rows[0]?.timestamp)} → ${fmt(rows[rows.length - 1]?.timestamp)}` : undefined}>
+          <Panel title="Event volume" meta={rows.length ? `${fmt(rows[0]?.timestamp)} to ${fmt(rows[rows.length - 1]?.timestamp)}` : undefined}>
             {rows.length > 0 ? (
-              <>
-                <StackedBarChart buckets={buckets} series={presentSeverities} height={150} />
+              <div className="stack">
                 <Legend items={presentSeverities.map((s) => ({ label: s, colour: SERIES_COLOURS[s], value: bySeverity[s] }))} />
-              </>
+                <StackedBarChart buckets={buckets} series={presentSeverities} height={180} unit="events" />
+              </div>
             ) : <EmptyState compact title="No events in this view" />}
           </Panel>
           <Panel title="Top event types">
             {Object.keys(byType).length ? (
               <HBarList
                 total={rows.length}
-                items={Object.entries(byType).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([label, value]) => ({ label: label.replaceAll('_', ' '), value }))}
+                items={Object.entries(byType).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([label, value]) => ({ label: humanize(label), value }))}
               />
             ) : <EmptyState compact title="No events" />}
           </Panel>
@@ -117,12 +120,12 @@ export default function EventsPage() {
             <select className="select" value={runId} onChange={(e) => setRunId(e.target.value)} aria-label="Run">
               <option value="">All runs</option>
               {(runs.data ?? []).map((row) => (
-                <option key={row.id} value={row.object_id}>{row.detail?.scenario_id ?? 'run'} · {shortId(row.object_id)} · {new Date(row.timestamp).toLocaleString()}</option>
+                <option key={row.id} value={row.object_id}>{row.detail?.scenario_id ?? 'run'} · {shortId(row.object_id)} · {fmt(row.timestamp)}</option>
               ))}
             </select>
             <select className="select" value={eventType} onChange={(e) => setEventType(e.target.value)} aria-label="Event type">
               <option value="">All event types</option>
-              {[...new Set([...types, eventType].filter(Boolean))].map((t) => <option key={t} value={t}>{t}</option>)}
+              {[...new Set([...types, eventType].filter(Boolean))].map((t) => <option key={t} value={t}>{humanize(t)}</option>)}
             </select>
             <select className="select" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source">
               <option value="">All sources</option>
@@ -132,7 +135,7 @@ export default function EventsPage() {
               <option value="">All severities</option>
               {SEVERITIES.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
-            <span className="filter-count">{rows.length} of {loaded.length}</span>
+            <FilterCount shown={rows.length} total={loaded.length} onClear={Boolean(search || runId || eventType || source || severity) && clear} />
           </div>
           {events.error && !events.data ? <ErrorState message={events.error} onRetry={events.reload} /> : (
             <EventTable
@@ -142,7 +145,7 @@ export default function EventsPage() {
               onOpen={setEventId}
               newestFirst
               empty={<EmptyState compact title="No events match" message={range !== 'all' ? 'Try a wider time range.' : undefined} />}
-              footer="Newest first. Click an event to open its raw record."
+              footer="Newest first. Select an event to open its raw record."
             />
           )}
         </Panel>

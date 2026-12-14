@@ -1,0 +1,194 @@
+/* Design tokens. Every colour in the dashboard comes from here: components use
+   the variables and never a literal colour, so a theme is only this file.
+
+   data-theme is set on <html> before the first paint (index.html) and kept in
+   step by lib/theme.js. Without it (script blocked) the light values apply.
+
+   Severity and status have two sets of steps. --sev-x and --status-x are fills for
+   marks (bars, meters, dots); the matching -text values are for words on
+   --surface or on the tinted -bg, and meet WCAG AA there. */
+
+:root {
+  --font: 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'Cascadia Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Type scale */
+  --fs-page: 20px;
+  --fs-section: 14px;
+  --fs-body: 13px;
+  --fs-small: 12px;
+  --fs-micro: 11px;
+
+  /* Spacing: 4px steps */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  --radius: 6px;
+  --radius-control: 5px;
+  --radius-sm: 3px;
+  --control-h: 32px;
+  --control-h-sm: 28px;
+
+  --sidebar-w: 232px;
+  --sidebar-w-collapsed: 56px;
+  --topbar-h: 52px;
+  --content-max: 1560px;
+}
+
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f5f7fa;
+  --bg-sidebar: #fbfcfd;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --surface-hover: #f1f5f9;
+  --surface-sunken: #f1f4f8;
+  --surface-input: #ffffff;
+  --seg-active: #ffffff;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  --text: #2b3648;
+  --text-strong: #172033;
+  --text-muted: #52607a;
+  --text-dim: #5f6e85;
+
+  --accent: #315eaa;
+  --accent-hover: #244b8b;
+  --accent-solid: #315eaa;
+  --accent-solid-hover: #244b8b;
+  --on-accent: #ffffff;
+  --accent-bg: #edf2fa;
+  --accent-border: #b9cbe8;
+
+  --sev-critical: #9f1d1d;
+  --sev-high: #e0590f;
+  --sev-medium: #e3ac1b;
+  --sev-low: #3f74c9;
+  --sev-info: #94a3b8;
+  --sev-critical-text: #8f1a1a;
+  --sev-high-text: #b8430a;
+  --sev-medium-text: #8a5a06;
+  --sev-low-text: #2a5aa8;
+  --sev-info-text: #52607a;
+  --sev-critical-bg: #fceeee;
+  --sev-high-bg: #fef3ec;
+  --sev-medium-bg: #fdf6e3;
+  --sev-low-bg: #eef4fc;
+  --sev-info-bg: #f1f5f9;
+  --sev-critical-border: #ecc5c5;
+  --sev-high-border: #f5cfb8;
+  --sev-medium-border: #ecd9a4;
+  --sev-low-border: #c4d6f0;
+  --sev-info-border: #d8e0ea;
+
+  --status-ok: #2e8b57;
+  --status-warn: #d48a0c;
+  --status-crit: #cf2e2e;
+  --status-info: #3b74cf;
+  --status-neutral: #94a3b8;
+  --status-ok-text: #15703a;
+  --status-warn-text: #965406;
+  --status-crit-text: #c02020;
+  --status-info-text: #2459b8;
+  --status-neutral-text: #52607a;
+  --status-ok-bg: #eff8f2;
+  --status-warn-bg: #fdf6e9;
+  --status-crit-bg: #fdf1f1;
+  --status-info-bg: #eff4fc;
+  --status-ok-border: #bcdfca;
+  --status-warn-border: #ecd5a8;
+  --status-crit-border: #efc4c4;
+  --status-info-border: #c4d6f0;
+
+  --danger-solid: #c62828;
+  --danger-solid-hover: #a61f1f;
+
+  --shadow-sm: 0 1px 2px rgba(23, 32, 51, 0.05);
+  --shadow-pop: 0 8px 24px rgba(23, 32, 51, 0.12), 0 1px 3px rgba(23, 32, 51, 0.08);
+  --shadow-modal: 0 20px 48px rgba(23, 32, 51, 0.2);
+  --scrim: rgba(23, 32, 51, 0.36);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #0f141c;
+  --bg-sidebar: #0c1118;
+  --surface: #161c26;
+  --surface-2: #1a212d;
+  --surface-hover: #1f2836;
+  --surface-sunken: #111721;
+  --surface-input: #111721;
+  --seg-active: #263041;
+  --border: #263041;
+  --border-strong: #3a4659;
+
+  --text: #cfd7e3;
+  --text-strong: #f0f3f8;
+  --text-muted: #a0acbf;
+  --text-dim: #8692a6;
+
+  --accent: #7fa9ea;
+  --accent-hover: #a3c2f2;
+  --accent-solid: #3b6cbd;
+  --accent-solid-hover: #4473c4;
+  --on-accent: #ffffff;
+  --accent-bg: #1b2a43;
+  --accent-border: #38537f;
+
+  --sev-critical: #c4323f;
+  --sev-high: #e8793a;
+  --sev-medium: #f0cb62;
+  --sev-low: #5b8fe0;
+  --sev-info: #77849a;
+  --sev-critical-text: #f5989e;
+  --sev-high-text: #f2a876;
+  --sev-medium-text: #ecd084;
+  --sev-low-text: #9dc0f5;
+  --sev-info-text: #a0acbf;
+  --sev-critical-bg: #391a20;
+  --sev-high-bg: #36231a;
+  --sev-medium-bg: #322b19;
+  --sev-low-bg: #1a2840;
+  --sev-info-bg: #202836;
+  --sev-critical-border: #6b2c34;
+  --sev-high-border: #664029;
+  --sev-medium-border: #5c4d27;
+  --sev-low-border: #34507c;
+  --sev-info-border: #354053;
+
+  --status-ok: #3fa56b;
+  --status-warn: #dba63a;
+  --status-crit: #e0525a;
+  --status-info: #5b8fe0;
+  --status-neutral: #6f7d93;
+  --status-ok-text: #76cf9b;
+  --status-warn-text: #ebc476;
+  --status-crit-text: #f5989e;
+  --status-info-text: #9dc0f5;
+  --status-neutral-text: #a0acbf;
+  --status-ok-bg: #16291f;
+  --status-warn-bg: #30281a;
+  --status-crit-bg: #34191e;
+  --status-info-bg: #1a2840;
+  --status-ok-border: #2b5640;
+  --status-warn-border: #5c4a26;
+  --status-crit-border: #6b2c34;
+  --status-info-border: #34507c;
+
+  --danger-solid: #bd3340;
+  --danger-solid-hover: #d04350;
+
+  --shadow-sm: none;
+  --shadow-pop: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --shadow-modal: 0 20px 50px rgba(0, 0, 0, 0.55);
+  --scrim: rgba(4, 7, 12, 0.6);
+}

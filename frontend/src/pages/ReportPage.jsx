@@ -1,11 +1,11 @@
-import { ArrowLeft, Download, FileJson, FileSpreadsheet, FileText } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { api } from '../api.js'
 import { useApi } from '../lib/hooks.js'
-import { responseResult, responseStatusTone, runStatusTone } from '../lib/describe.js'
+import { responseResult, responseStatusTone, riskLevelTone, riskTone, runStatusTone } from '../lib/describe.js'
 import { fmt, humanize, score } from '../lib/format.js'
 import { href } from '../lib/router.js'
-import { Callout, JsonBlock, KeyValue, Panel } from '../components/ui/Layout.jsx'
-import { SeverityBadge, StatusBadge } from '../components/ui/Badges.jsx'
+import { Callout, JsonBlock, KeyValue, PageHeader, Panel } from '../components/ui/Layout.jsx'
+import { RiskLevel, SeverityBadge, StatusBadge } from '../components/ui/Badges.jsx'
 import { ErrorState, LoadingState } from '../components/ui/States.jsx'
 
 // The report for one run (GET /runs/{id}/report), laid out for reading, with
@@ -24,34 +24,23 @@ export default function ReportPage({ runId, onClose, children }) {
     URL.revokeObjectURL(url)
   }
 
-  const back = (
-    <button className="btn btn-ghost" onClick={onClose} style={{ marginBottom: 12, paddingLeft: 4 }}><ArrowLeft size={14} /> Back</button>
-  )
+  const back = { label: 'Back', onClick: onClose }
 
-  if (state.loading) return <>{back}<LoadingState label="Loading report…" /></>
-  if (!report) return <>{back}<Panel><ErrorState message={state.error} onRetry={state.reload} /></Panel></>
+  if (state.loading) return <LoadingState label="Loading report…" />
+  if (!report) return <><PageHeader back={back} title="Run report" /><Panel><ErrorState message={state.error} onRetry={state.reload} /></Panel></>
 
   const { lab, scenario, run, telemetry, cleanup } = report
   const verification = report.post_run_verification
 
   return (
     <>
-      {back}
-      <div className="page-header">
-        <div>
-          <div className="row" style={{ marginBottom: 6 }}>
-            <StatusBadge tone={runStatusTone(run.status)}>{run.status}</StatusBadge>
-            <span className="dim small mono">{run.id}</span>
-          </div>
-          <h1>Run report: {scenario.name ?? scenario.id}</h1>
-          <div className="subtitle">Generated {fmt(report.generated_at)} · report format {report.report_version}</div>
-        </div>
-        <div className="page-header-actions">
-          <button className="btn btn-primary" onClick={download}><Download size={14} /> Download JSON</button>
-          <button className="btn" disabled title="Not implemented: the backend only produces JSON reports"><FileText size={14} /> PDF</button>
-          <button className="btn" disabled title="Not implemented: the backend only produces JSON reports"><FileSpreadsheet size={14} /> CSV</button>
-        </div>
-      </div>
+      <PageHeader
+        back={back}
+        title={scenario.name ?? scenario.id}
+        subtitle={<>Report for run <span className="mono">{run.id}</span>, generated {fmt(report.generated_at)} (format {report.report_version})</>}
+        status={<StatusBadge boxed tone={runStatusTone(run.status)}>{run.status}</StatusBadge>}
+        actions={<button className="btn btn-primary" onClick={download}><Download size={14} /> Download JSON</button>}
+      />
 
       <div className="stack">
         {children}
@@ -98,14 +87,14 @@ export default function ReportPage({ runId, onClose, children }) {
               </tbody>
             </table>
           </div>
-          <div className="table-footer">
+          <div className="table-footer"><span>
             {telemetry.collected_total} event(s) collected in total:{' '}
             {telemetry.collected_by_type.map((row) => `${row.count} ${row.event_type}`).join(', ') || 'none'}.
-          </div>
+          </span></div>
         </Panel>
 
         <Panel title="Alerts and detection latency" flush>
-          <div className="panel-body" style={{ paddingBottom: report.alerts.length ? 0 : undefined }}>
+          <div className="panel-body" style={{ paddingBottom: 8 }}>
             {report.detection && report.detection.rule && (
               <p>Rule <code>{report.detection.rule}</code>: {report.detection.threshold} events within {report.detection.window_seconds} seconds.</p>
             )}
@@ -122,14 +111,14 @@ export default function ReportPage({ runId, onClose, children }) {
             <div className="table-wrap">
               <table className="table">
                 <thead>
-                  <tr><th>Rule</th><th>Severity</th><th className="num">Events</th><th>Threshold crossed</th><th>Alert raised</th><th className="num">Threshold → alert</th></tr>
+                  <tr><th>Rule</th><th>Alert severity</th><th className="num">Events</th><th>Threshold crossed</th><th>Alert raised</th><th className="num">Threshold to alert</th></tr>
                 </thead>
                 <tbody>
                   {report.alerts.map((a) => (
                     <tr key={a.id}>
                       <td><a href={href('alerts', a.id)}><code>{a.rule_id}</code></a></td><td><SeverityBadge severity={a.severity} /></td>
                       <td className="num">{a.event_count}</td>
-                      <td>{fmt(a.threshold_crossed_at)}</td><td>{fmt(a.created_at)}</td>
+                      <td className="cell-time">{fmt(a.threshold_crossed_at)}</td><td className="cell-time">{fmt(a.created_at)}</td>
                       <td className="num">{a.detection_latency_seconds === null ? '—' : `${a.detection_latency_seconds} s`}</td>
                     </tr>
                   ))}
@@ -137,8 +126,8 @@ export default function ReportPage({ runId, onClose, children }) {
               </table>
             </div>
           )}
-          <div className="table-footer small">
-            “Threshold → alert” is the time from the event that crossed the threshold to the alert. Detection runs once,
+          <div className="table-footer">
+            “Threshold to alert” is the time from the event that crossed the threshold to the alert. Detection runs once,
             when the scenario’s script ends (or an observation ends), so it mostly measures how much of the run was left
             after the threshold was crossed.
           </div>
@@ -148,12 +137,19 @@ export default function ReportPage({ runId, onClose, children }) {
           {report.incidents.length === 0 && <div className="muted">No incident was opened.</div>}
           <div className="stack-sm">
             {report.incidents.map((incident) => (
-              <div key={incident.id} className="callout" style={{ display: 'block' }}>
-                <div className="row-between">
+              <div key={incident.id} className="stack-sm">
+                <div className="row gap-lg">
                   <a href={href('incidents', incident.id)} className="strong">{incident.title}</a>
-                  <span className="small muted">status {incident.status} · {incident.alert_ids.length} alert(s) · risk <b>{score(incident.risk_score)}</b></span>
+                  <StatusBadge tone={incident.status === 'open' ? 'warn' : 'neutral'}>{incident.status}</StatusBadge>
+                  <span>{incident.alert_ids.length} alert{incident.alert_ids.length === 1 ? '' : 's'}</span>
+                  <span className="row">
+                    <b>{score(incident.risk_score)}</b>
+                    {incident.risk_score !== null && incident.risk_score !== undefined && (
+                      <RiskLevel level={incident.risk_level ?? riskTone(incident.risk_score)} tone={riskLevelTone(incident.risk_level, incident.risk_score)} />
+                    )}
+                  </span>
                 </div>
-                {incident.risk_explanation && <div className="pre-line small muted mt-8">{incident.risk_explanation}</div>}
+                {incident.risk_explanation && <div className="pre-line muted">{incident.risk_explanation}</div>}
               </div>
             ))}
           </div>
@@ -196,8 +192,8 @@ export default function ReportPage({ runId, onClose, children }) {
           ))}
         </Panel>
 
-        <details>
-          <summary className="small muted" style={{ cursor: 'pointer', marginBottom: 8 }}><FileJson size={12} style={{ verticalAlign: -2 }} /> Raw report JSON</summary>
+        <details className="details">
+          <summary>Raw report JSON</summary>
           <JsonBlock value={report} maxHeight={520} />
         </details>
       </div>

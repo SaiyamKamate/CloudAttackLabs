@@ -5,6 +5,16 @@ import { api } from '../api.js'
 
 export const TERMINAL_RUN = ['completed', 'incomplete', 'failed', 'cleaned_up']
 
+// How a finished run ended, or null while it is active. Cleanup replaces the
+// status with cleaned_up but leaves the error on the run, so the outcome from
+// before the cleanup is still known.
+export function runOutcome(run) {
+  if (!TERMINAL_RUN.includes(run.status)) return null
+  if (run.status !== 'cleaned_up') return run.status
+  if (!run.error) return 'completed'
+  return run.error.startsWith('Run incomplete') ? 'incomplete' : 'failed'
+}
+
 // Run `fn` over `items`, at most `limit` at a time, keeping order.
 export async function mapLimit(items, limit, fn) {
   const results = new Array(items.length)
@@ -138,6 +148,30 @@ export function cleanupOutcome(run) {
   if (run.status === 'cleaned_up') return { label: 'cleaned up', tone: 'ok' }
   if (!TERMINAL_RUN.includes(run.status)) return { label: '—', tone: 'neutral' }
   return { label: 'not cleaned', tone: 'neutral' }
+}
+
+// Count items per calendar day (this device's time zone) and series, from the
+// first day to the last, including the empty ones. For long spans see timeBuckets.
+export function dayBuckets(items, getTime, getSeries) {
+  const times = items.map((item) => time(getTime(item))).filter(Boolean)
+  if (times.length === 0) return []
+  const key = (t) => new Date(t).toDateString()
+  const day = new Date(Math.min(...times))
+  day.setHours(0, 0, 0, 0)
+  const buckets = []
+  const byKey = {}
+  for (const last = Math.max(...times); day.getTime() <= last; day.setDate(day.getDate() + 1)) {
+    const bucket = { start: day.getTime(), values: {}, label: day.toLocaleDateString([], { month: 'short', day: 'numeric' }) }
+    buckets.push(bucket)
+    byKey[key(day)] = bucket
+  }
+  for (const item of items) {
+    const bucket = byKey[key(time(getTime(item)))]
+    if (!bucket) continue
+    const series = getSeries(item)
+    bucket.values[series] = (bucket.values[series] || 0) + 1
+  }
+  return buckets
 }
 
 // Split items into about `count` equal time buckets over their own time span,

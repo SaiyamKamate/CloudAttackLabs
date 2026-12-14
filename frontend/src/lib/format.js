@@ -2,14 +2,14 @@
 
 export function fmt(value) {
   if (!value) return '—'
-  return new Date(value).toLocaleString()
+  return new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' })
 }
 
 // Timeline entries and events can be milliseconds apart, so show them.
 export function fmtTime(value) {
   if (!value) return '—'
   const date = new Date(value)
-  return `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour12: false })}.${String(date.getMilliseconds()).padStart(3, '0')}`
+  return `${date.toLocaleDateString([], { dateStyle: 'medium' })} ${date.toLocaleTimeString([], { hour12: false })}.${String(date.getMilliseconds()).padStart(3, '0')}`
 }
 
 // 24-hour clock time with milliseconds, e.g. 19:27:00.354.

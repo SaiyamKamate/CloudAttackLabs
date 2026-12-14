@@ -9,12 +9,12 @@ export default function ToastStack({ toasts, onDismiss }) {
         const Icon = ICONS[toast.kind] || Info
         return (
           <div key={toast.id} className={`toast ${toast.kind}`}>
-            <Icon size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-            <div style={{ minWidth: 0 }}>
+            <Icon size={16} />
+            <div className="fill">
               <div className="toast-title">{toast.title}</div>
               {toast.message && <div className="toast-msg">{toast.message}</div>}
             </div>
-            <button className="icon-btn toast-close" style={{ width: 22, height: 22 }} onClick={() => onDismiss(toast.id)} aria-label="Dismiss">
+            <button className="icon-btn sm" onClick={() => onDismiss(toast.id)} aria-label="Dismiss">
               <X size={13} />
             </button>
           </div>

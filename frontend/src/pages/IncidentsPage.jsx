@@ -1,21 +1,20 @@
 import { useMemo, useState } from 'react'
-import {
-  Activity, ArrowLeft, Crosshair, FileText, Gauge, History, Lock, RefreshCw, Search, ShieldAlert,
-  ShieldCheck, Siren,
-} from 'lucide-react'
+import { Search } from 'lucide-react'
 import { api } from '../api.js'
 import { useUI } from '../lib/context.js'
 import { useApi } from '../lib/hooks.js'
 import { useAction } from '../lib/useAction.js'
 import { groupBy, mapLimit } from '../lib/data.js'
-import { highestSeverity, responseStatusTone, responseVerification, riskTone } from '../lib/describe.js'
+import { SEV_RANK, highestSeverity, responseStatusTone, responseVerification, runStatusTone } from '../lib/describe.js'
 import { fmt, fmtClock, humanize, score, shortId } from '../lib/format.js'
 import { href, navigate } from '../lib/router.js'
-import { Callout, KeyValue, PageHeader, Panel, Segmented, Tabs } from '../components/ui/Layout.jsx'
+import { Callout, KeyValue, PageHeader, Panel, RefreshButton, Segmented, Tabs } from '../components/ui/Layout.jsx'
 import { SeverityBadge, StatusBadge } from '../components/ui/Badges.jsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/States.jsx'
 import DataTable from '../components/ui/DataTable.jsx'
-import RiskBreakdown from '../components/domain/RiskBreakdown.jsx'
+import FilterCount from '../components/ui/FilterCount.jsx'
+import Steps from '../components/ui/Steps.jsx'
+import RiskBreakdown, { RiskCell } from '../components/domain/RiskBreakdown.jsx'
 import RiskHistory from '../components/domain/RiskHistory.jsx'
 import IncidentTimeline from '../components/domain/IncidentTimeline.jsx'
 import ResponsePanel from '../components/domain/ResponsePanel.jsx'
@@ -23,20 +22,8 @@ import EventTable from '../components/domain/EventTable.jsx'
 import AlertDetailDrawer from '../components/domain/AlertDetailDrawer.jsx'
 import EventDetailDrawer from '../components/domain/EventDetailDrawer.jsx'
 
-const SEV_RANK = { info: 0, low: 1, medium: 2, high: 3, critical: 4 }
-
 export default function IncidentsPage({ selectedId }) {
   return selectedId ? <IncidentWorkspace incidentId={selectedId} /> : <IncidentList />
-}
-
-function RiskCell({ value }) {
-  if (value === null || value === undefined) return <span className="dim">not scored</span>
-  return (
-    <div className="row" style={{ flexWrap: 'nowrap', gap: 8 }}>
-      <span style={{ width: 22, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} className="strong">{value}</span>
-      <span className="risk-track" style={{ width: 60, flex: 'none' }}><span className={`risk-fill ${riskTone(value)}`} style={{ display: 'block', width: `${value}%` }} /></span>
-    </div>
-  )
 }
 
 function IncidentList() {
@@ -64,29 +51,30 @@ function IncidentList() {
     <>
       <PageHeader
         title="Incidents"
-        subtitle="Correlated alerts grouped into incidents, each with an explainable risk score, a timeline and a response."
-        actions={<button className="btn" onClick={data.reload} disabled={data.refreshing}><RefreshCw size={14} className={data.refreshing ? 'spin' : ''} /> Refresh</button>}
+        subtitle="Related alerts grouped into one case, with a risk score you can take apart, a timeline and a response."
+        actions={<RefreshButton onClick={data.reload} refreshing={data.refreshing} />}
       />
       <Panel flush>
         <div className="filters">
           <Segmented
+            label="Status"
             value={status}
             onChange={setStatus}
             options={[
-              { value: 'all', label: `All ${all.length}` },
-              { value: 'open', label: `Open ${open}` },
-              { value: 'closed', label: `Closed ${all.length - open}` },
+              { value: 'all', label: 'All', count: all.length },
+              { value: 'open', label: 'Open', count: open },
+              { value: 'closed', label: 'Closed', count: all.length - open },
             ]}
           />
           <div className="search">
             <Search size={14} />
             <input className="input" placeholder="Search title, ID, correlation key…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search incidents" />
           </div>
-          <select className="select" value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label="Severity">
-            <option value="">All severities</option>
-            {['critical', 'high', 'medium', 'low', 'info'].map((s) => <option key={s} value={s}>{s}</option>)}
+          <select className="select" value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label="Highest alert severity">
+            <option value="">Any alert severity</option>
+            {['critical', 'high', 'medium', 'low', 'info'].map((s) => <option key={s} value={s}>Highest alert: {s}</option>)}
           </select>
-          <span className="filter-count">{rows.length} of {all.length}</span>
+          <FilterCount shown={rows.length} total={all.length} onClear={Boolean(search || severity || status !== 'all') && (() => { setSearch(''); setSeverity(''); setStatus('all') })} />
         </div>
         {data.error && !data.data ? <ErrorState message={data.error} onRetry={data.reload} /> : (
           <DataTable
@@ -96,14 +84,14 @@ function IncidentList() {
             onRowClick={(i) => navigate('incidents', i.id)}
             initialSort={{ key: 'created_at', dir: 'desc' }}
             empty={<EmptyState compact title={all.length ? 'No incidents match the filters' : 'No incidents yet'} />}
-            footer="Severity is the highest severity among the incident’s alerts."
+            footer="Incident risk is scored from several factors, so it can be higher than the severity of any one alert: for example, medium alerts can add up to a high-risk incident."
             columns={[
-              { key: 'severity', header: 'Severity', render: (i) => i.severity ? <SeverityBadge severity={i.severity} /> : <span className="dim">—</span>, sortValue: (i) => SEV_RANK[i.severity] ?? -1 },
               { key: 'title', header: 'Incident', wrap: true, render: (i) => <><div className="cell-title">{i.title}</div><div className="cell-sub mono">{shortId(i.id)}</div></>, sortValue: (i) => i.title },
               { key: 'status', header: 'Status', render: (i) => <StatusBadge tone={i.status === 'open' ? 'warn' : 'neutral'}>{i.status}</StatusBadge>, sortValue: (i) => i.status },
-              { key: 'risk', header: 'Risk score', render: (i) => <RiskCell value={i.risk_score} />, sortValue: (i) => i.risk_score },
+              { key: 'risk', header: 'Incident risk', render: (i) => <RiskCell value={i.risk_score} level={i.risk_level} />, sortValue: (i) => i.risk_score },
+              { key: 'severity', header: 'Highest alert', render: (i) => i.severity ? <SeverityBadge severity={i.severity} /> : <span className="dim">—</span>, sortValue: (i) => SEV_RANK[i.severity] ?? -1 },
               { key: 'alerts', header: 'Alerts', num: true, render: (i) => i.alerts.length, sortValue: (i) => i.alerts.length },
-              { key: 'created_at', header: 'Opened', render: (i) => <span className="nowrap">{fmt(i.created_at)}</span>, sortValue: (i) => i.created_at },
+              { key: 'created_at', header: 'Opened', render: (i) => <span className="cell-time">{fmt(i.created_at)}</span>, sortValue: (i) => i.created_at },
             ]}
           />
         )}
@@ -112,7 +100,7 @@ function IncidentList() {
   )
 }
 
-// Phase strip: how the attack went from execution to response, from the
+// The strip under the title: how the attack went from execution to response, from the
 // incident's own timeline and records.
 function AttackFlow({ incident, run }) {
   const t = incident.timeline
@@ -124,50 +112,37 @@ function AttackFlow({ incident, run }) {
   const verification = response ? responseVerification(response) : null
   const sources = [...new Set(events.map((e) => e.evidence?.source).filter(Boolean))]
 
-  const phases = [
+  const steps = [
     {
-      step: 'Execution', icon: Crosshair,
-      state: started ? 'done' : 'none',
-      value: run ? run.scenario_id : started ? 'scenario run' : 'no run recorded',
-      sub: started ? `${fmtClock(started.time)}${finished ? ` → ${fmtClock(finished.time)}` : ''}` : '—',
+      name: 'Attack', state: started ? 'done' : 'none',
+      value: run ? humanize(run.scenario_id) : started ? 'scenario run' : 'no run recorded',
+      sub: started ? `${fmtClock(started.time)}${finished ? ` to ${fmtClock(finished.time)}` : ''}` : undefined,
     },
     {
-      step: 'Telemetry', icon: Activity,
-      state: events.length ? 'done' : 'none',
+      name: 'Telemetry', state: events.length ? 'done' : 'none',
       value: `${events.length} event${events.length === 1 ? '' : 's'}`,
       sub: sources.length ? sources.join(', ') : 'none on the timeline',
     },
     {
-      step: 'Detection', icon: ShieldAlert,
-      state: alertsFired.length || incident.alerts.length ? 'alert' : 'none',
+      name: 'Detection', state: alertsFired.length || incident.alerts.length ? 'done' : 'none',
       value: `${incident.alerts.length} alert${incident.alerts.length === 1 ? '' : 's'}`,
-      sub: [...new Set(incident.alerts.map((a) => a.rule_id))].join(', ') || '—',
+      sub: [...new Set(incident.alerts.map((a) => a.rule_id))].join(', ') || undefined,
     },
     {
-      step: 'Risk', icon: Gauge,
-      state: incident.risk_score === null ? 'none' : 'alert',
-      value: score(incident.risk_score),
+      name: 'Incident risk', state: incident.risk_score === null ? 'none' : 'done',
+      value: `${score(incident.risk_score)}${incident.risk_level ? `, ${incident.risk_level}` : ''}`,
       sub: `opened ${fmtClock(incident.created_at)}`,
     },
     {
-      step: 'Response', icon: ShieldCheck,
-      state: !response ? 'none' : response.status === 'verified' ? 'done' : response.status === 'failed' ? 'fail' : 'pending',
+      name: 'Response',
+      state: !response ? 'none' : response.status === 'pending_approval' ? 'warn'
+        : { ok: 'done', crit: 'fail', warn: 'warn', info: 'active' }[responseStatusTone(response.status)] ?? 'none',
       value: response ? humanize(response.status) : 'none requested',
-      sub: response ? `${response.action} · ${verification.label}` : '—',
+      sub: response ? `${humanize(response.action)}, verification ${verification.label}` : undefined,
     },
   ]
 
-  return (
-    <div className="phases">
-      {phases.map((p) => (
-        <div key={p.step} className={`phase ${p.state}`}>
-          <div className="ph-step"><p.icon size={11} />{p.step}</div>
-          <div className="ph-value" title={p.value}>{p.value}</div>
-          <div className="ph-sub" title={p.sub}>{p.sub}</div>
-        </div>
-      ))}
-    </div>
-  )
+  return <Steps steps={steps} />
 }
 
 function IncidentWorkspace({ incidentId }) {
@@ -217,7 +192,7 @@ function IncidentWorkspace({ incidentId }) {
   if (!incident) {
     return (
       <>
-        <a href={href('incidents')} className="row small" style={{ marginBottom: 12 }}><ArrowLeft size={13} /> All incidents</a>
+        <PageHeader back={{ label: 'All incidents', href: href('incidents') }} title="Incident" />
         <Panel><ErrorState message={data.error} onRetry={data.reload} /></Panel>
       </>
     )
@@ -231,51 +206,61 @@ function IncidentWorkspace({ incidentId }) {
     evidence: { kind: 'incident', id: incident.id, href: `/api/v1/incidents/${incident.id}` },
   }].sort((a, b) => new Date(a.time) - new Date(b.time))
   const severity = highestSeverity(incident.alerts)
+  const waiting = incident.responses.some((r) => r.status === 'pending_approval')
 
   return (
     <>
-      <a href={href('incidents')} className="row small" style={{ marginBottom: 12, display: 'inline-flex' }}><ArrowLeft size={13} /> All incidents</a>
-      <div className="page-header">
-        <div style={{ minWidth: 0 }}>
-          <div className="row" style={{ marginBottom: 6 }}>
-            {severity && <SeverityBadge severity={severity} />}
-            <StatusBadge tone={incident.status === 'open' ? 'warn' : 'neutral'}>{incident.status}</StatusBadge>
-            <span className="dim small mono">{incident.id}</span>
-          </div>
-          <h1>{incident.title}</h1>
-          <div className="subtitle">
+      <PageHeader
+        back={{ label: 'All incidents', href: href('incidents') }}
+        title={incident.title}
+        subtitle={
+          <>
             Opened {fmt(incident.created_at)}
-            {run && <> · scenario <a href={href('scenarios', run.scenario_id)}>{run.scenario_id}</a></>}
-            {incident.run_id && <> · run <a href={href('runs', incident.run_id)} className="mono">{shortId(incident.run_id)}</a></>}
-          </div>
-        </div>
-        <div className="page-header-actions">
-          <button className="btn" onClick={data.reload} disabled={data.refreshing}><RefreshCw size={14} className={data.refreshing ? 'spin' : ''} /> Refresh</button>
-          {incident.run_id && <button className="btn" onClick={() => navigate('reports', incident.run_id)}><FileText size={14} /> View report</button>}
-          {incident.status === 'open' && <button className="btn btn-danger" onClick={closeIncident} disabled={Boolean(busy)}><Lock size={14} /> Close incident</button>}
-        </div>
-      </div>
+            {run && <>, from scenario <a href={href('scenarios', run.scenario_id)}>{run.scenario_id}</a></>}
+            {incident.run_id && <>, run <a href={href('runs', incident.run_id)} className="mono">{shortId(incident.run_id)}</a></>}
+          </>
+        }
+        status={
+          <>
+            <StatusBadge boxed tone={incident.status === 'open' ? 'warn' : 'neutral'}>{incident.status}</StatusBadge>
+            {severity && <span className="row muted">Highest alert severity <SeverityBadge severity={severity} /></span>}
+          </>
+        }
+        actions={
+          <>
+            <RefreshButton onClick={data.reload} refreshing={data.refreshing} />
+            {incident.run_id && <button className="btn" onClick={() => navigate('reports', incident.run_id)}>View report</button>}
+            {incident.status === 'open' && <button className="btn btn-danger" onClick={closeIncident} disabled={Boolean(busy)}>Close incident…</button>}
+          </>
+        }
+      />
 
       <div className="stack">
         {data.error && <Callout tone="crit">{data.error}</Callout>}
         <AttackFlow incident={incident} run={run} />
 
-        <div className="grid grid-main-side" style={{ alignItems: 'start' }}>
+        {waiting && tab !== 'response' && (
+          <Callout tone="warn" title="A response is waiting for approval" action={<button className="btn btn-sm" onClick={() => setTab('response')}>Review response</button>}>
+            Nothing is changed in the lab until an approver decides.
+          </Callout>
+        )}
+
+        <div className="grid grid-main-side grid-even-top">
           <div className="panel">
-            <div className="panel-body" style={{ paddingBottom: 4 }}>
-              <Tabs
-                active={tab}
-                onChange={setTab}
-                tabs={[
-                  { key: 'timeline', label: 'Attack timeline', icon: History, count: timeline.length },
-                  { key: 'alerts', label: 'Linked alerts', icon: ShieldAlert, count: incident.alerts.length },
-                  { key: 'events', label: 'Supporting events', icon: Activity, count: evidence.data?.length },
-                  { key: 'context', label: 'Context', icon: Siren },
-                ]}
-              />
-            </div>
+            <Tabs
+              inset
+              active={tab}
+              onChange={setTab}
+              tabs={[
+                { key: 'timeline', label: 'Timeline', count: timeline.length },
+                { key: 'alerts', label: 'Contributing alerts', count: incident.alerts.length },
+                { key: 'events', label: 'Evidence', count: evidence.data?.length },
+                { key: 'response', label: 'Response', count: incident.responses.length },
+                { key: 'context', label: 'Details' },
+              ]}
+            />
             {tab === 'timeline' && (
-              <div className="panel-body" style={{ paddingTop: 0 }}>
+              <div className="panel-body">
                 <IncidentTimeline entries={timeline} onEvidence={openEvidence} />
               </div>
             )}
@@ -285,18 +270,28 @@ function IncidentWorkspace({ incidentId }) {
                 rowKey={(a) => a.id}
                 onRowClick={(a) => setAlertId(a.id)}
                 columns={[
-                  { key: 'severity', header: 'Severity', render: (a) => <SeverityBadge severity={a.severity} /> },
+                  { key: 'severity', header: 'Alert severity', render: (a) => <SeverityBadge severity={a.severity} /> },
                   { key: 'rule_id', header: 'Rule', render: (a) => <code>{a.rule_id}</code> },
                   { key: 'title', header: 'Title', wrap: true },
                   { key: 'event_count', header: 'Events', num: true },
-                  { key: 'created_at', header: 'Fired', render: (a) => <span className="nowrap">{fmt(a.created_at)}</span> },
+                  { key: 'created_at', header: 'Fired', render: (a) => <span className="cell-time">{fmt(a.created_at)}</span> },
                 ]}
               />
             )}
             {tab === 'events' && (
               evidence.loading ? <LoadingState compact /> : evidence.error ? <ErrorState compact message={evidence.error} onRetry={evidence.reload} /> : (
-                <EventTable events={evidence.data} onOpen={setEventId} pageSize={25} compact footer="Events that caused the linked alerts. Click one for its raw record." />
+                <EventTable events={evidence.data} onOpen={setEventId} pageSize={25} compact footer="The events that caused the alerts. Select one for its raw record." />
               )
+            )}
+            {tab === 'response' && (
+              <div className="bare-panel">
+                <ResponsePanel
+                  key={`${incident.id}-${incident.status}`}
+                  incidentId={incident.id}
+                  onChange={data.reload}
+                  closed={incident.status === 'closed'}
+                />
+              </div>
             )}
             {tab === 'context' && (
               <div className="panel-body">
@@ -305,30 +300,19 @@ function IncidentWorkspace({ incidentId }) {
                   ['Correlation key', <code key="c">{incident.correlation_key ?? '—'}</code>],
                   ['Lab', incident.lab_id ? <code key="l">{incident.lab_id}</code> : '—'],
                   ['Scenario', run ? `${run.scenario_id} v${run.scenario_version}` : '—'],
-                  ['Run status', run ? <StatusBadge key="s" tone="neutral">{run.status}</StatusBadge> : '—'],
-                  ['Run window', run ? `${fmt(run.started_at)} → ${fmt(run.finished_at)}` : '—'],
-                  ['Responses', incident.responses.length
-                    ? incident.responses.map((r) => <div key={r.id}><StatusBadge tone={responseStatusTone(r.status)}>{r.status}</StatusBadge> <code>{r.action}</code> {fmt(r.requested_at)}</div>)
-                    : 'none'],
+                  ['Run status', run ? <StatusBadge key="s" tone={runStatusTone(run.status)}>{run.status}</StatusBadge> : '—'],
+                  ['Run window', run ? `${fmt(run.started_at)} to ${fmt(run.finished_at)}` : '—'],
                 ]} />
               </div>
             )}
           </div>
 
-          <div className="stack">
-            <Panel title="Risk assessment" icon={Gauge}>
-              <div className="stack">
+          <Panel title="Risk assessment">
+              <div className="stack gap-lg">
                 <RiskBreakdown score={incident.risk_score} explanation={incident.risk_explanation} level={incident.risk_level} />
                 <RiskHistory key={`${incident.id}-${incident.risk_score}`} incidentId={incident.id} onChange={data.reload} />
               </div>
-            </Panel>
-            <ResponsePanel
-              key={`${incident.id}-${incident.status}`}
-              incidentId={incident.id}
-              onChange={data.reload}
-              closed={incident.status === 'closed'}
-            />
-          </div>
+          </Panel>
         </div>
       </div>
 
